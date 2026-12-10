@@ -10,6 +10,7 @@ from app.config import get_or_create_session_secret, settings
 
 
 COOKIE_NAME = "gsat_session"
+USER_COOKIE_NAME = "gsat_user_session"
 SESSION_TTL_SECONDS = 60 * 60 * 24 * 14  # 14 days
 
 
@@ -58,6 +59,37 @@ def is_admin_authenticated(request: Request) -> bool:
     if not settings.admin_password.strip():
         return True
     return get_request_role(request) == "admin"
+
+
+def create_user_token(user_id: int) -> str:
+    payload = {
+        "uid": int(user_id),
+        "exp": int(time.time()) + SESSION_TTL_SECONDS,
+    }
+    raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    payload_b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    return f"{payload_b64}.{_sign(payload_b64)}"
+
+
+def get_current_user_id(request: Request) -> int | None:
+    token = request.cookies.get(USER_COOKIE_NAME)
+    data = parse_session_token(token)
+    if not data or "uid" not in data:
+        return None
+    try:
+        return int(data["uid"])
+    except (TypeError, ValueError):
+        return None
+
+
+def get_effective_gemini_api_key(conn, user_id: int | None) -> str:
+    if user_id is not None:
+        row = conn.execute(
+            "SELECT gemini_api_key FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        if row and (row["gemini_api_key"] or "").strip():
+            return row["gemini_api_key"].strip()
+    return settings.gemini_api_key.strip()
 
 
 def is_site_authenticated(request: Request) -> bool:

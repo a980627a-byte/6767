@@ -1,5 +1,68 @@
 const $ = (id) => document.getElementById(id);
 
+async function loadGoogleAccountStatus() {
+  try {
+    const res = await fetch("/api/me");
+    if (!res.ok) return;
+    const data = await res.json();
+    const infoEl = $("googleUserInfo");
+    const loginBtn = $("googleLoginBtn");
+    const logoutBtn = $("googleLogoutBtn");
+    const keyRow = $("googleApiKeyRow");
+    if (!infoEl) return;
+
+    if (!data.google_oauth_enabled) {
+      infoEl.textContent = "尚未設定 GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET（請於 .env 設定後重啟）。";
+      loginBtn.classList.add("hidden");
+      logoutBtn.classList.add("hidden");
+      keyRow.classList.add("hidden");
+      return;
+    }
+
+    if (data.logged_in && data.user) {
+      infoEl.innerHTML = `已登入：<strong>${escapeHtml(data.user.name || data.user.email)}</strong>（${escapeHtml(data.user.email)}）${data.user.has_api_key ? ` · 個人 Key：<code>${escapeHtml(data.user.api_key_masked)}</code>` : ""}`;
+      loginBtn.classList.add("hidden");
+      logoutBtn.classList.remove("hidden");
+      keyRow.classList.remove("hidden");
+    } else {
+      infoEl.textContent = "尚未登入 Google 帳號";
+      loginBtn.classList.remove("hidden");
+      logoutBtn.classList.add("hidden");
+      keyRow.classList.add("hidden");
+    }
+  } catch {
+    // ignore
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  loadGoogleAccountStatus();
+  if ($("googleLogoutBtn")) {
+    $("googleLogoutBtn").addEventListener("click", async () => {
+      await fetch("/auth/google/logout", { method: "POST" });
+      showToast("已登出 Google 帳號");
+      loadGoogleAccountStatus();
+    });
+  }
+  if ($("savePersonalKeyBtn")) {
+    $("savePersonalKeyBtn").addEventListener("click", async () => {
+      const key = $("personalGeminiKey").value.trim();
+      const res = await fetch("/api/me/api-key", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ gemini_api_key: key }),
+      });
+      if (!res.ok) {
+        showToast("儲存失敗，請確認已登入 Google 帳號");
+        return;
+      }
+      $("personalGeminiKey").value = "";
+      showToast("個人 Gemini API Key 已儲存");
+      loadGoogleAccountStatus();
+    });
+  }
+});
+
 const admState = {
   cards: [],
   notes: [],

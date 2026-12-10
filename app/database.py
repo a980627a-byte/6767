@@ -58,6 +58,17 @@ CREATE TABLE IF NOT EXISTS note_card_links (
     FOREIGN KEY (card_id) REFERENCES cards(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    google_sub TEXT UNIQUE NOT NULL,
+    email TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    picture TEXT NOT NULL DEFAULT '',
+    gemini_api_key TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS review_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     card_id INTEGER NOT NULL,
@@ -81,6 +92,7 @@ CARD_MIGRATIONS: list[tuple[str, str]] = [
     ("is_essay_vocab", "INTEGER NOT NULL DEFAULT 0"),
     ("essay_template", "TEXT NOT NULL DEFAULT ''"),
     ("error_reason", "TEXT NOT NULL DEFAULT ''"),
+    ("user_id", "INTEGER"),
 ]
 
 
@@ -95,6 +107,11 @@ def init_db(db_path: Path | None = None) -> None:
         for col_name, col_def in CARD_MIGRATIONS:
             if col_name not in existing_cols:
                 conn.execute(f"ALTER TABLE cards ADD COLUMN {col_name} {col_def}")
+        note_cols = {
+            row[1] for row in conn.execute("PRAGMA table_info(notes)").fetchall()
+        }
+        if "user_id" not in note_cols:
+            conn.execute("ALTER TABLE notes ADD COLUMN user_id INTEGER")
         conn.commit()
 
 

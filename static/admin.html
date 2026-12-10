@@ -37,6 +37,22 @@
 
     <!-- Admin Workspace -->
     <main id="adminWorkspace" class="hidden">
+      <section class="card panel" style="margin-bottom:16px;">
+        <h2>Google 帳號與個人 API Key</h2>
+        <p class="hint">使用 Google 帳號登入後，可儲存個人資料並帶入自己的 Gemini API Key。</p>
+        <div id="googleAuthBox" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;">
+          <div id="googleUserInfo" class="hint">載入中...</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <a id="googleLoginBtn" href="/auth/google/login" class="btn btn-primary btn-sm hidden" style="text-decoration:none;">使用 Google 帳號登入</a>
+            <button id="googleLogoutBtn" class="btn btn-outline btn-sm hidden" type="button">登出 Google</button>
+          </div>
+        </div>
+        <div id="googleApiKeyRow" class="hidden" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input id="personalGeminiKey" type="password" placeholder="輸入你的個人 Gemini API Key（選填）" style="flex:1;min-width:220px;" />
+          <button id="savePersonalKeyBtn" class="btn btn-primary btn-sm" type="button">儲存個人 API Key</button>
+        </div>
+      </section>
+
       <section class="stats-strip">
         <div class="stat-card">
           <span class="stat-label">收錄單字</span>

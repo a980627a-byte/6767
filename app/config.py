@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     site_lock_enabled: bool = False
     site_passcode: str = ""
     session_secret: str = ""
+    google_client_id: str = ""
+    google_client_secret: str = ""
 
     @property
     def uploads_dir(self) -> Path:

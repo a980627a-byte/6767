@@ -4,13 +4,16 @@ from io import BytesIO
 from pathlib import Path
 import hmac
 import re
+import secrets
 import shutil
 import socket
 import sqlite3
 import tempfile
+from urllib.parse import urlencode
 import uuid
 import zipfile
 
+import httpx
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -18,7 +21,11 @@ from PIL import Image, ImageOps
 
 from app.auth import (
     COOKIE_NAME,
+    USER_COOKIE_NAME,
     create_session_token,
+    create_user_token,
+    get_current_user_id,
+    get_effective_gemini_api_key,
     is_admin_authenticated,
     is_site_authenticated,
 )
@@ -216,6 +223,154 @@ def serve_admin() -> FileResponse:
 @app.get("/review")
 def serve_review() -> FileResponse:
     return FileResponse(STATIC_DIR / "review.html")
+
+
+@app.get("/auth/google/login")
+def google_login(request: Request) -> RedirectResponse:
+    if not settings.google_client_id.strip() or not settings.google_client_secret.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="尚未設定 GOOGLE_CLIENT_ID 與 GOOGLE_CLIENT_SECRET，請先於 .env 設定。",
+        )
+    state_val = secrets.token_urlsafe(24)
+    redirect_uri = str(request.url_for("google_callback"))
+    params = urlencode(
+        {
+            "client_id": settings.google_client_id.strip(),
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state_val,
+            "access_type": "offline",
+            "prompt": "select_account",
+        }
+    )
+    resp = RedirectResponse(f"https://accounts.google.com/o/oauth2/v2/auth?{params}", status_code=302)
+    resp.set_cookie("google_oauth_state", state_val, httponly=True, samesite="lax", max_age=600)
+    return resp
+
+
+@app.get("/auth/google/callback", name="google_callback")
+def google_callback(
+    request: Request,
+    code: str = Query(default=""),
+    state: str = Query(default=""),
+) -> RedirectResponse:
+    expected_state = request.cookies.get("google_oauth_state", "")
+    if not code or not state or not expected_state or not hmac.compare_digest(state, expected_state):
+        raise HTTPException(status_code=400, detail="Google 登入驗證失敗（state 不符或缺少授權碼）")
+
+    redirect_uri = str(request.url_for("google_callback"))
+    with httpx.Client(timeout=15.0) as client:
+        token_resp = client.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "code": code,
+                "client_id": settings.google_client_id.strip(),
+                "client_secret": settings.google_client_secret.strip(),
+                "redirect_uri": redirect_uri,
+                "grant_type": "authorization_code",
+            },
+        )
+        if token_resp.status_code != 200:
+            raise HTTPException(status_code=400, detail="無法向 Google 換取存取權杖")
+        access_token = token_resp.json().get("access_token", "")
+        userinfo_resp = client.get(
+            "https://www.googleapis.com/oauth2/v3/userinfo",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        if userinfo_resp.status_code != 200:
+            raise HTTPException(status_code=400, detail="無法取得 Google 使用者資料")
+        info = userinfo_resp.json()
+
+    google_sub = str(info.get("sub", "")).strip()
+    email = str(info.get("email", "")).strip()
+    name = str(info.get("name", "")).strip()
+    picture = str(info.get("picture", "")).strip()
+    if not google_sub or not email:
+        raise HTTPException(status_code=400, detail="Google 回傳資料不完整")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with get_db() as conn:
+        existing = conn.execute("SELECT id FROM users WHERE google_sub = ?", (google_sub,)).fetchone()
+        if existing:
+            user_id = int(existing["id"])
+            conn.execute(
+                "UPDATE users SET email = ?, name = ?, picture = ?, updated_at = ? WHERE id = ?",
+                (email, name, picture, now_iso, user_id),
+            )
+        else:
+            cur = conn.execute(
+                """
+                INSERT INTO users (google_sub, email, name, picture, gemini_api_key, created_at, updated_at)
+                VALUES (?, ?, ?, ?, '', ?, ?)
+                """,
+                (google_sub, email, name, picture, now_iso, now_iso),
+            )
+            user_id = int(cur.lastrowid)
+
+    resp = RedirectResponse("/admin", status_code=302)
+    resp.delete_cookie("google_oauth_state")
+    resp.set_cookie(
+        USER_COOKIE_NAME,
+        create_user_token(user_id),
+        httponly=True,
+        samesite="lax",
+        max_age=60 * 60 * 24 * 14,
+    )
+    return resp
+
+
+@app.post("/auth/google/logout")
+def google_logout(response: Response) -> dict:
+    response.delete_cookie(USER_COOKIE_NAME)
+    return {"ok": True}
+
+
+@app.get("/api/me")
+def get_me(request: Request) -> dict:
+    user_id = get_current_user_id(request)
+    oauth_enabled = bool(settings.google_client_id.strip() and settings.google_client_secret.strip())
+    if user_id is None:
+        return {"logged_in": False, "google_oauth_enabled": oauth_enabled, "user": None}
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT id, email, name, picture, gemini_api_key FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+    if not row:
+        return {"logged_in": False, "google_oauth_enabled": oauth_enabled, "user": None}
+    return {
+        "logged_in": True,
+        "google_oauth_enabled": oauth_enabled,
+        "user": {
+            "id": row["id"],
+            "email": row["email"],
+            "name": row["name"],
+            "picture": row["picture"],
+            "has_api_key": bool((row["gemini_api_key"] or "").strip()),
+            "api_key_masked": mask_api_key(row["gemini_api_key"] or ""),
+        },
+    }
+
+
+@app.post("/api/me/api-key")
+def save_my_api_key(request: Request, payload: dict) -> dict:
+    user_id = get_current_user_id(request)
+    if user_id is None:
+        raise HTTPException(status_code=401, detail="請先登入 Google 帳號")
+    api_key = str(payload.get("gemini_api_key", "")).strip()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE users SET gemini_api_key = ?, updated_at = ? WHERE id = ?",
+            (api_key, now_iso, user_id),
+        )
+    return {
+        "ok": True,
+        "has_api_key": bool(api_key),
+        "api_key_masked": mask_api_key(api_key),
+    }
 
 
 @app.get("/manifest.json")
