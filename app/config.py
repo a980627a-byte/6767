@@ -1,4 +1,5 @@
 from pathlib import Path
+import hashlib
 import os
 import secrets
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -46,6 +47,10 @@ settings.uploads_dir.mkdir(parents=True, exist_ok=True)
 def get_or_create_session_secret() -> str:
     if settings.session_secret.strip():
         return settings.session_secret.strip()
+    if settings.google_client_secret.strip():
+        val = hashlib.sha256(f"gsat:{settings.google_client_secret.strip()}".encode("utf-8")).hexdigest()
+        settings.session_secret = val
+        return val
     secret_file = settings.data_dir / ".session_secret"
     if secret_file.exists():
         val = secret_file.read_text(encoding="utf-8").strip()
