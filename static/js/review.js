@@ -149,8 +149,22 @@ function renderReviewStage() {
         <div class="answer-box">
           <p class="meaning-zh">${escapeHtml(card.term)} — ${escapeHtml(card.meaning_zh)}</p>
           ${card.secondary_meaning ? `<div class="detail-block mark-yellow"><strong>熟詞僻義：</strong>${escapeHtml(card.secondary_meaning)}</div>` : ""}
-          ${card.word_family ? `<div class="detail-block"><strong>詞性家族：</strong>${escapeHtml(card.word_family)}</div>` : ""}
-          ${card.confusable_words ? `<div class="detail-block mark-red"><strong>易混淆字對比：</strong>${escapeHtml(card.confusable_words)}</div>` : ""}
+          ${
+            card.word_family
+              ? `<div class="detail-block">
+                   <strong>詞性家族：</strong>${escapeHtml(card.word_family)}
+                   <button class="btn btn-sm btn-outline" style="margin-left:6px;" type="button" onclick="speakCardField('word_family')">朗讀</button>
+                 </div>`
+              : ""
+          }
+          ${
+            card.confusable_words
+              ? `<div class="detail-block mark-red">
+                   <strong>易混淆字對比：</strong>${escapeHtml(card.confusable_words)}
+                   <button class="btn btn-sm btn-outline" style="margin-left:6px;" type="button" onclick="speakCardField('confusable_words')">朗讀</button>
+                 </div>`
+              : ""
+          }
           ${card.handwritten_note ? `<div class="detail-block"><strong>筆記補充：</strong>${escapeHtml(card.handwritten_note)}</div>` : ""}
           ${
             card.context_sentence
@@ -168,7 +182,14 @@ function renderReviewStage() {
                  </div>`
               : ""
           }
-          ${card.synonyms ? `<div class="detail-block"><strong>同義字：</strong>${escapeHtml(card.synonyms)}</div>` : ""}
+          ${
+            card.synonyms
+              ? `<div class="detail-block">
+                   <strong>同義字：</strong>${escapeHtml(card.synonyms)}
+                   <button class="btn btn-sm btn-outline" style="margin-left:6px;" type="button" onclick="speakCardField('synonyms')">朗讀</button>
+                 </div>`
+              : ""
+          }
 
           <div class="rating-grid">
             <button class="rate-btn rate-1" type="button" onclick="submitCardRating(1)">1. 忘記</button>
@@ -192,6 +213,14 @@ window.restartReview = () => {
 window.speakCardTerm = () => {
   const card = state.cards[state.currentIndex];
   if (card) speakEnglish(card.term);
+};
+
+window.speakCardField = (field) => {
+  const card = state.cards[state.currentIndex];
+  if (!card || !card[field]) return;
+  const englishMatches = String(card[field]).match(/[A-Za-z][A-Za-z\s'-]*/g);
+  const text = englishMatches ? englishMatches.join(", ") : card[field];
+  speakEnglish(text);
 };
 
 window.speakCardSentence = () => {

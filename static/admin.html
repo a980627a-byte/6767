@@ -56,39 +56,45 @@
         </div>
       </section>
 
-      <!-- Backup & Restore -->
-      <section class="card panel" style="margin-bottom:16px;">
-        <h2>資料備份與還原</h2>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          <a href="/api/admin/backup" class="btn btn-primary btn-sm" style="text-decoration:none;">下載完整備份 (.zip)</a>
-          <button id="admEnrichBtn" class="btn btn-outline btn-sm" type="button">補齊大考分級</button>
-          <input id="restoreZipInput" type="file" accept=".zip" style="flex:1;min-width:200px;" />
-          <button id="restoreZipBtn" class="btn btn-danger btn-sm" type="button">上傳還原</button>
-        </div>
-      </section>
+      <div class="analytics-grid" style="margin-bottom:16px;">
+        <!-- Backup & Restore -->
+        <section class="card panel">
+          <h2>備份與資料維護</h2>
+          <p class="hint">打包下載所有單字與圖片，或從備份檔還原。</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+            <a href="/api/admin/backup" class="btn btn-primary btn-sm" style="text-decoration:none;">下載完整備份 (.zip)</a>
+            <button id="admEnrichBtn" class="btn btn-outline btn-sm" type="button">補齊大考分級</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding-top:10px;border-top:1px solid var(--border);">
+            <input id="restoreZipInput" type="file" accept=".zip" style="flex:1;min-width:180px;" />
+            <button id="restoreZipBtn" class="btn btn-danger btn-sm" type="button">上傳還原</button>
+          </div>
+        </section>
+
+        <!-- Security & Access Lock -->
+        <section class="card panel">
+          <h2>安全鎖與密碼設定</h2>
+          <div class="form-group">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input id="siteLockCheckbox" type="checkbox" style="width:auto;" />
+              <span>啟用全站存取密碼鎖</span>
+            </label>
+          </div>
+          <div class="form-group">
+            <label for="sitePasscodeInput">訪客密碼 <small id="sitePasscodeStatus" style="color:var(--ink-muted);"></small></label>
+            <input id="sitePasscodeInput" type="password" placeholder="留空維持原設定" autocomplete="new-password" />
+          </div>
+          <div class="form-group">
+            <label for="adminPasswordInput">管理員密碼 <small id="adminPwStatus" style="color:var(--ink-muted);"></small></label>
+            <input id="adminPasswordInput" type="password" placeholder="留空維持原設定" autocomplete="new-password" />
+          </div>
+          <button id="saveSecurityBtn" class="btn btn-primary btn-sm" type="button">儲存安全設定</button>
+        </section>
+      </div>
 
       <details class="card panel" style="margin-bottom:16px;">
-        <summary style="cursor:pointer;font-weight:700;font-size:1rem;">進階設定與批次管理（安全鎖 / 批次刪除）</summary>
+        <summary style="cursor:pointer;font-weight:700;font-size:1rem;">批次資料管理（單字 / 訂正原圖清理）</summary>
         <div style="margin-top:16px;">
-          <!-- Security & Access Lock -->
-          <section style="margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid var(--border);">
-            <h2>1. 網站安全鎖與密碼設定</h2>
-            <div class="form-group">
-              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-                <input id="siteLockCheckbox" type="checkbox" style="width:auto;" />
-                <span>啟用全站存取密碼鎖</span>
-              </label>
-            </div>
-            <div class="form-group">
-              <label for="sitePasscodeInput">訪客密碼 <small id="sitePasscodeStatus" style="color:var(--ink-muted);"></small></label>
-              <input id="sitePasscodeInput" type="password" placeholder="留空維持原設定" autocomplete="new-password" />
-            </div>
-            <div class="form-group">
-              <label for="adminPasswordInput">管理員密碼 <small id="adminPwStatus" style="color:var(--ink-muted);"></small></label>
-              <input id="adminPasswordInput" type="password" placeholder="留空維持原設定" autocomplete="new-password" />
-            </div>
-            <button id="saveSecurityBtn" class="btn btn-primary btn-sm" type="button">儲存安全設定</button>
-          </section>
 
       <!-- Batch Card Management -->
       <section class="card panel" style="margin-bottom:16px;">

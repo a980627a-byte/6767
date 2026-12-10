@@ -22,7 +22,8 @@ EXTRACTION_PROMPT = """你是一位專精台灣高中「學測英文」的筆記
      - 若為 `常用片語`，標記為「必須會拼寫與介系詞搭配」。
    - `secondary_meaning`：若此字在學測常考「熟詞僻義」（如 address=處理/演講、harbor=心懷、coin=創造新詞），請務必寫出！
    - `word_family`：列出常用名詞/動詞/形容詞/副詞變化（對應文意選填詞性判斷）。
-   - `confusable_words`：若有形近或易混淆字（如 adapt/adopt/adept、perspective/prospective），列出對比與記憶口訣。
+   - `confusable_words`：若有形近或易混淆字（如 adapt/adopt/adept），請務必依「英文 詞性 中文」順序列出對比與口訣（例如 `adapt (v.) 適應 vs. adopt (v.) 領養、採用 vs. adept (adj.) 熟練的`）。
+   - `synonyms`：列出同義字，請務必依「英文 詞性 中文」順序（例如 `adjust (v.) 調整；accommodate (v.) 適應`）。
    - `is_essay_vocab` 與 `essay_template`：若該字適合作文高級替換（如 deteriorate, substantially, attribute...to），設 `is_essay_vocab=true` 並提供一句可直接背誦的英文＋中文萬用句型。
    - `error_reason`：推測或標註最可能的錯因（五選一：`單字完全不認識`、`背過但忘記意思`、`介系詞片語背錯`、`看錯詞性`、`長難句結構看不懂`）。
 6. 若圖片中完全沒有手寫標記或無法辨識出英語單字，回傳空陣列 `items: []` 並在 `summary` 說明原因。
