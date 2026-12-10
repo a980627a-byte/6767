@@ -121,7 +121,7 @@ def process_uploaded_image(raw_bytes: bytes, content_type: str | None) -> tuple[
     try:
         with Image.open(BytesIO(raw_bytes)) as img:
             img = ImageOps.exif_transpose(img)
-            max_side = 1600
+            max_side = 1200
             if max(img.size) > max_side:
                 img.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
             if img.mode in ("RGBA", "P"):

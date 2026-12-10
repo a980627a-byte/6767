@@ -338,15 +338,47 @@ window.updatePosPhonetic = (idx, val) => {
   state.extractedItems[idx].phonetic = parts.slice(1).join(" ");
 };
 
+async function compressImageForUpload(blob, maxSide = 1200, quality = 0.82) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const url = URL.createObjectURL(blob);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let { width, height } = img;
+      if (Math.max(width, height) > maxSide) {
+        const scale = maxSide / Math.max(width, height);
+        width = Math.round(width * scale);
+        height = Math.round(height * scale);
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob(
+        (out) => resolve(out || blob),
+        "image/jpeg",
+        quality
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(blob);
+    };
+    img.src = url;
+  });
+}
+
 async function runExtraction() {
   if (!state.selectedBlob) return;
   const btn = $("extractBtn");
   btn.disabled = true;
-  btn.textContent = "正在辨識筆記與大考分級...";
+  btn.textContent = "壓縮並辨識筆記中...";
 
   try {
+    const compressedBlob = await compressImageForUpload(state.selectedBlob);
     const fd = new FormData();
-    fd.append("file", state.selectedBlob, state.selectedFileName || "note.jpg");
+    fd.append("file", compressedBlob, state.selectedFileName || "note.jpg");
     fd.append("source_tag", $("sourceTagInput").value.trim() || "未分類");
     fd.append("custom_hint", $("customHintInput").value.trim());
 
