@@ -797,8 +797,8 @@ function bindEvents() {
     renderExtractedItems();
   });
 
-  $("reviewTagFilter").addEventListener("change", loadDueCards);
-  $("reloadDueBtn").addEventListener("click", loadDueCards);
+  if ($("reviewTagFilter")) $("reviewTagFilter").addEventListener("change", loadDueCards);
+  if ($("reloadDueBtn")) $("reloadDueBtn").addEventListener("click", loadDueCards);
 
   $("searchInput").addEventListener("input", loadLibrary);
   $("libraryTagFilter").addEventListener("change", loadLibrary);

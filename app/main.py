@@ -213,6 +213,11 @@ def serve_admin() -> FileResponse:
     return FileResponse(STATIC_DIR / "admin.html")
 
 
+@app.get("/review")
+def serve_review() -> FileResponse:
+    return FileResponse(STATIC_DIR / "review.html")
+
+
 @app.get("/manifest.json")
 def serve_manifest() -> FileResponse:
     return FileResponse(STATIC_DIR / "manifest.json")
