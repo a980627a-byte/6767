@@ -18,7 +18,10 @@
           <p class="subtitle">手寫筆記擷取 ・ 大考分級策略 ・ 間隔重複</p>
         </div>
       </div>
-      <div class="header-actions" style="display:flex;gap:8px;">
+      <div class="header-actions" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <span id="homeGoogleStatus" class="hint" style="margin:0;font-size:0.82rem;"></span>
+        <a id="homeGoogleLoginBtn" href="/auth/google/login" class="btn btn-primary btn-sm hidden" style="text-decoration:none;">Google 登入</a>
+        <button id="homeGoogleLogoutBtn" class="btn btn-outline btn-sm hidden" type="button">登出</button>
         <button id="syncInfoBtn" class="btn btn-outline btn-sm" type="button">手機連線</button>
         <a href="/admin" class="btn btn-outline btn-sm" style="text-decoration:none;">管理</a>
       </div>

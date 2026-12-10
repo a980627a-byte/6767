@@ -724,16 +724,26 @@ def get_due_cards(
     return {"cards": cards, "stats": stats}
 
 
+def _user_scope_clause(user_id: int | None, alias: str = "") -> tuple[str, list]:
+    prefix = f"{alias}." if alias else ""
+    if user_id is not None:
+        return f"{prefix}user_id = ?", [user_id]
+    return f"{prefix}user_id IS NULL", []
+
+
 @app.get("/api/cards")
 def list_cards(
+    request: Request,
     q: str = Query(default=""),
     source_tag: str = Query(default=""),
     filter_mode: str = Query(default="all"),
     error_reason: str = Query(default=""),
 ) -> dict:
     now_iso = datetime.now(timezone.utc).isoformat()
-    clauses = ["1=1"]
-    params: list = []
+    user_id = get_current_user_id(request)
+    scope_sql, scope_params = _user_scope_clause(user_id)
+    clauses = [scope_sql]
+    params: list = list(scope_params)
 
     if q.strip():
         like = f"%{q.strip()}%"
@@ -1249,16 +1259,20 @@ def submit_review(card_id: int, payload: ReviewSubmitRequest) -> dict:
 
 
 @app.get("/api/notes")
-def list_notes() -> dict:
+def list_notes(request: Request) -> dict:
+    user_id = get_current_user_id(request)
+    scope_sql, scope_params = _user_scope_clause(user_id, alias="n")
     with get_db() as conn:
         rows = conn.execute(
-            """
+            f"""
             SELECT n.*, COUNT(l.card_id) AS card_count
             FROM notes n
             LEFT JOIN note_card_links l ON l.note_id = n.id
+            WHERE {scope_sql}
             GROUP BY n.id
             ORDER BY n.created_at DESC
-            """
+            """,
+            scope_params,
         ).fetchall()
         notes = [
             {

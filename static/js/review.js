@@ -86,6 +86,11 @@ async function loadReviewCards() {
     cards = cards.filter((c) => Boolean(c.last_reviewed_at) || Boolean(state.markedRatings[c.id]));
   }
 
+  for (let i = cards.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [cards[i], cards[j]] = [cards[j], cards[i]];
+  }
+
   state.cards = cards;
   state.currentIndex = 0;
   state.isRevealed = false;

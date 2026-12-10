@@ -854,3 +854,41 @@ if ("serviceWorker" in navigator) {
 
 bindEvents();
 fetchStatus();
+
+async function loadHomeGoogleAuth() {
+  try {
+    const res = await fetch("/api/me");
+    if (!res.ok) return;
+    const data = await res.json();
+    const statusEl = $("homeGoogleStatus");
+    const loginBtn = $("homeGoogleLoginBtn");
+    const logoutBtn = $("homeGoogleLogoutBtn");
+    if (!statusEl || !loginBtn || !logoutBtn) return;
+
+    if (data.logged_in && data.user) {
+      statusEl.textContent = data.user.email;
+      loginBtn.classList.add("hidden");
+      logoutBtn.classList.remove("hidden");
+    } else {
+      statusEl.textContent = "";
+      if (data.google_oauth_enabled) {
+        loginBtn.classList.remove("hidden");
+      } else {
+        loginBtn.classList.add("hidden");
+      }
+      logoutBtn.classList.add("hidden");
+    }
+  } catch {
+    // ignore
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  loadHomeGoogleAuth();
+  if ($("homeGoogleLogoutBtn")) {
+    $("homeGoogleLogoutBtn").addEventListener("click", async () => {
+      await fetch("/auth/google/logout", { method: "POST" });
+      window.location.reload();
+    });
+  }
+});
