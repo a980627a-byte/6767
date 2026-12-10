@@ -24,6 +24,7 @@ from app.auth import (
     USER_COOKIE_NAME,
     create_session_token,
     create_user_token,
+    get_current_user_claims,
     get_current_user_id,
     get_effective_gemini_api_key,
     is_admin_authenticated,
@@ -334,7 +335,7 @@ def google_callback(
     resp.delete_cookie("google_oauth_state")
     resp.set_cookie(
         USER_COOKIE_NAME,
-        create_user_token(user_id),
+        create_user_token(user_id, email=email, name=name, picture=picture),
         httponly=True,
         samesite="lax",
         max_age=60 * 60 * 24 * 14,
@@ -350,17 +351,29 @@ def google_logout(response: Response) -> dict:
 
 @app.get("/api/me")
 def get_me(request: Request) -> dict:
-    user_id = get_current_user_id(request)
+    claims = get_current_user_claims(request)
     oauth_enabled = bool(settings.google_client_id.strip() and settings.google_client_secret.strip())
-    if user_id is None:
+    if not claims:
         return {"logged_in": False, "google_oauth_enabled": oauth_enabled, "user": None}
+    user_id = int(claims["uid"])
     with get_db() as conn:
         row = conn.execute(
             "SELECT id, email, name, picture, gemini_api_key FROM users WHERE id = ?",
             (user_id,),
         ).fetchone()
     if not row:
-        return {"logged_in": False, "google_oauth_enabled": oauth_enabled, "user": None}
+        return {
+            "logged_in": True,
+            "google_oauth_enabled": oauth_enabled,
+            "user": {
+                "id": user_id,
+                "email": claims.get("email", ""),
+                "name": claims.get("name", ""),
+                "picture": claims.get("picture", ""),
+                "has_api_key": False,
+                "api_key_masked": "",
+            },
+        }
     return {
         "logged_in": True,
         "google_oauth_enabled": oauth_enabled,

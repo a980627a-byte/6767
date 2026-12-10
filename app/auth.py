@@ -61,9 +61,12 @@ def is_admin_authenticated(request: Request) -> bool:
     return get_request_role(request) == "admin"
 
 
-def create_user_token(user_id: int) -> str:
+def create_user_token(user_id: int, email: str = "", name: str = "", picture: str = "") -> str:
     payload = {
         "uid": int(user_id),
+        "email": email,
+        "name": name,
+        "picture": picture,
         "exp": int(time.time()) + SESSION_TTL_SECONDS,
     }
     raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -71,10 +74,17 @@ def create_user_token(user_id: int) -> str:
     return f"{payload_b64}.{_sign(payload_b64)}"
 
 
-def get_current_user_id(request: Request) -> int | None:
+def get_current_user_claims(request: Request) -> dict | None:
     token = request.cookies.get(USER_COOKIE_NAME)
     data = parse_session_token(token)
     if not data or "uid" not in data:
+        return None
+    return data
+
+
+def get_current_user_id(request: Request) -> int | None:
+    data = get_current_user_claims(request)
+    if not data:
         return None
     try:
         return int(data["uid"])
