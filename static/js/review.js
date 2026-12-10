@@ -31,14 +31,17 @@ function showToast(msg) {
   showToast._timer = setTimeout(() => el.classList.add("hidden"), 2600);
 }
 
-function strategyStampHtml(ceecLevel, studyStrategy) {
-  if (studyStrategy === "spell") {
-    return `<span class="stamp stamp-spell">L${ceecLevel || "?"} 拼寫</span>`;
+function strategyStampHtml(level, strategy) {
+  if (!level && !strategy) return `<span class="stamp stamp-neutral">未分級</span>`;
+  const label = [level, strategy].filter(Boolean).join(" · ");
+  const upper = (level || "").toUpperCase();
+  let cls = "stamp-basic";
+  if (upper.includes("5") || upper.includes("6")) {
+    cls = "stamp-read";
+  } else if (upper.includes("3") || upper.includes("4") || (strategy || "").includes("拼寫")) {
+    cls = "stamp-spell";
   }
-  if (studyStrategy === "read") {
-    return `<span class="stamp stamp-read">L${ceecLevel || "?"} 閱讀</span>`;
-  }
-  return `<span class="stamp stamp-neutral">未分級</span>`;
+  return `<span class="stamp ${cls}">${escapeHtml(label)}</span>`;
 }
 
 function speakEnglish(text) {
@@ -81,9 +84,12 @@ async function loadReviewCards() {
   let cards = data.cards || [];
 
   if (famFilter === "unmarked") {
-    cards = cards.filter((c) => !c.last_reviewed_at && !state.markedRatings[c.id]);
+    cards = cards.filter((c) => !c.last_rating && !state.markedRatings[c.id]);
   } else if (famFilter === "marked") {
-    cards = cards.filter((c) => Boolean(c.last_reviewed_at) || Boolean(state.markedRatings[c.id]));
+    cards = cards.filter((c) => Boolean(c.last_rating) || Boolean(state.markedRatings[c.id]));
+  } else if (["1", "2", "3", "4"].includes(famFilter)) {
+    const targetRating = Number(famFilter);
+    cards = cards.filter((c) => (state.markedRatings[c.id] || c.last_rating) === targetRating);
   }
 
   for (let i = cards.length - 1; i > 0; i--) {
@@ -113,22 +119,19 @@ function renderReviewStage() {
 
   const card = state.cards[state.currentIndex];
   const hasNotes = card.notes && card.notes.length > 0;
-  const sessionRating = state.markedRatings[card.id];
+  const sessionRating = state.markedRatings[card.id] || card.last_rating;
   const familiarityBadge = sessionRating
-    ? `<span class="stamp stamp-basic">熟悉度：${escapeHtml(FAMILIARITY_LABELS[sessionRating])}</span>`
-    : card.last_reviewed_at
-    ? `<span class="stamp stamp-neutral">已標記過</span>`
+    ? `<span class="stamp rate-${sessionRating}">熟悉度：${escapeHtml(FAMILIARITY_LABELS[sessionRating])}</span>`
     : `<span class="stamp stamp-neutral">尚未標記</span>`;
 
   stage.innerHTML = `
-    <div class="card review-card">
+    <div class="card review-card" style="cursor:pointer;" onclick="handleCardClick(event)">
       <div class="review-meta-row">
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <span class="stamp stamp-basic">${state.currentIndex + 1} / ${state.cards.length}</span>
           ${familiarityBadge}
           ${strategyStampHtml(card.ceec_level, card.study_strategy)}
           ${card.is_essay_vocab ? `<span class="stamp stamp-essay">作文可用</span>` : ""}
-          ${card.error_reason ? `<span class="stamp stamp-neutral">${escapeHtml(card.error_reason)}</span>` : ""}
           ${card.encounter_count >= 2 ? `<span class="stamp stamp-spell">錯 ${card.encounter_count} 次</span>` : ""}
         </div>
         <div style="display:flex;gap:6px;">
@@ -144,10 +147,10 @@ function renderReviewStage() {
 
       ${
         !state.isRevealed
-          ? `<button id="revealAnswerBtn" class="btn btn-primary btn-block btn-lg" type="button" onclick="revealAnswer()">顯示解答與筆記（空白鍵）</button>`
+          ? `<div class="hint" style="text-align:center;margin-top:16px;">點擊字卡任意處或按空白鍵翻轉查看解答</div>`
           : `
         <div class="answer-box">
-          <p class="meaning-zh">${escapeHtml(card.term)} — ${escapeHtml(card.meaning_zh)}</p>
+          <p class="meaning-zh">${escapeHtml(card.term)}${card.pos ? ` (${escapeHtml(card.pos)})` : ""} — ${escapeHtml(card.meaning_zh)}</p>
           ${card.secondary_meaning ? `<div class="detail-block mark-yellow"><strong>熟詞僻義：</strong>${escapeHtml(card.secondary_meaning)}</div>` : ""}
           ${
             card.word_family
@@ -162,6 +165,14 @@ function renderReviewStage() {
               ? `<div class="detail-block mark-red">
                    <strong>易混淆字對比：</strong>${escapeHtml(card.confusable_words)}
                    <button class="btn btn-sm btn-outline" style="margin-left:6px;" type="button" onclick="speakCardField('confusable_words')">朗讀</button>
+                 </div>`
+              : ""
+          }
+          ${
+            card.collocations
+              ? `<div class="detail-block">
+                   <strong>常用搭配詞：</strong>${escapeHtml(card.collocations)}
+                   <button class="btn btn-sm btn-outline" style="margin-left:6px;" type="button" onclick="speakCardField('collocations')">朗讀</button>
                  </div>`
               : ""
           }
@@ -218,9 +229,25 @@ window.speakCardTerm = () => {
 window.speakCardField = (field) => {
   const card = state.cards[state.currentIndex];
   if (!card || !card[field]) return;
-  const englishMatches = String(card[field]).match(/[A-Za-z][A-Za-z\s'-]*/g);
-  const text = englishMatches ? englishMatches.join(", ") : card[field];
-  speakEnglish(text);
+  if (!("speechSynthesis" in window)) {
+    showToast("此瀏覽器不支援語音朗讀");
+    return;
+  }
+  const cleaned = String(card[field])
+    .replace(/\(\s*(?:adj|adv|n|v|vt|vi|prep|conj|pron|interj|art|aux|num|pl|abbr)\.?\s*\)/gi, " ")
+    .replace(/\b(?:vs|adj|adv|vt|vi|prep|conj|pron)\./gi, " ");
+  const parts = cleaned.match(/[A-Za-z][A-Za-z\s'-]*|[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]+/g);
+  if (!parts || !parts.length) return;
+
+  window.speechSynthesis.cancel();
+  for (const raw of parts) {
+    const text = raw.trim();
+    if (!text) continue;
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = /^[A-Za-z]/.test(text) ? "en-US" : "zh-TW";
+    utter.rate = 0.95;
+    window.speechSynthesis.speak(utter);
+  }
 };
 
 window.speakCardSentence = () => {
@@ -238,6 +265,12 @@ window.speakCardEssay = () => {
 
 window.revealAnswer = () => {
   state.isRevealed = true;
+  renderReviewStage();
+};
+
+window.handleCardClick = (e) => {
+  if (e.target.closest("button, a, input, select, textarea")) return;
+  state.isRevealed = !state.isRevealed;
   renderReviewStage();
 };
 
@@ -291,6 +324,25 @@ function setupKeyboardShortcuts() {
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
+  try {
+    const meRes = await fetch("/api/me");
+    if (meRes.ok) {
+      const me = await meRes.json();
+      if (me.google_oauth_enabled && !me.logged_in) {
+        $("reviewStage").innerHTML = `
+          <div class="card review-card empty-state">
+            <p>請先使用 Google 帳號登入</p>
+            <span>登入後即可複習自己單字庫內的單字。</span>
+            <div style="margin-top:14px;">
+              <a class="btn btn-primary btn-sm" href="/auth/google/login" style="text-decoration:none;">使用 Google 帳號登入</a>
+            </div>
+          </div>`;
+        return;
+      }
+    }
+  } catch {
+    // ignore
+  }
   $("reviewTagFilter").addEventListener("change", loadReviewCards);
   $("reviewFamiliarityFilter").addEventListener("change", loadReviewCards);
   $("reloadReviewBtn").addEventListener("click", loadReviewCards);

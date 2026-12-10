@@ -92,15 +92,21 @@ function updateStatsUI(stats) {
   $("statToday").textContent = stats.reviewed_today ?? 0;
   $("reviewBadgeCount").textContent = stats.due_count ?? 0;
 
+  const presetTags = ["歷屆學測", "北模/全模", "單字/雜誌", "段考錯題", "參考書"];
+  const mergedTags = Array.from(new Set([...presetTags, ...(stats.source_tags || [])]));
   const tagOptions = ['<option value="">全部來源</option>'].concat(
-    (stats.source_tags || []).map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`)
+    mergedTags.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`)
   );
-  const prevReviewTag = $("reviewTagFilter").value;
-  const prevLibTag = $("libraryTagFilter").value;
-  $("reviewTagFilter").innerHTML = tagOptions.join("");
-  $("libraryTagFilter").innerHTML = tagOptions.join("");
-  $("reviewTagFilter").value = prevReviewTag;
-  $("libraryTagFilter").value = prevLibTag;
+  if ($("reviewTagFilter")) {
+    const prevReviewTag = $("reviewTagFilter").value;
+    $("reviewTagFilter").innerHTML = tagOptions.join("");
+    $("reviewTagFilter").value = prevReviewTag;
+  }
+  if ($("libraryTagFilter")) {
+    const prevLibTag = $("libraryTagFilter").value;
+    $("libraryTagFilter").innerHTML = tagOptions.join("");
+    $("libraryTagFilter").value = prevLibTag;
+  }
 }
 
 async function fetchStatus() {
@@ -259,6 +265,10 @@ function renderExtractedItems() {
             <input type="text" value="${escapeHtml(item.confusable_words || '')}" oninput="updateExtractField(${idx}, 'confusable_words', this.value)" />
           </div>
           <div class="full">
+            <span class="field-label">常用搭配詞（英文搭配詞 中文）</span>
+            <input type="text" value="${escapeHtml(item.collocations || '')}" oninput="updateExtractField(${idx}, 'collocations', this.value)" />
+          </div>
+          <div class="full">
             <span class="field-label">手寫筆記 / 錯題補充</span>
             <input type="text" value="${escapeHtml(item.handwritten_note || '')}" oninput="updateExtractField(${idx}, 'handwritten_note', this.value)" />
           </div>
@@ -402,7 +412,7 @@ async function saveBatchCards() {
 
 /* ---------- REVIEW TAB ---------- */
 async function loadDueCards() {
-  const tag = $("reviewTagFilter").value;
+  const tag = $("reviewTagFilter") ? $("reviewTagFilter").value : "";
   const params = new URLSearchParams();
   if (tag) params.set("source_tag", tag);
   const res = await fetch(`/api/cards/due?${params.toString()}`);
@@ -542,7 +552,7 @@ window.openCurrentNoteModal = () => {
 async function loadLibrary() {
   const q = $("searchInput").value.trim();
   const tag = $("libraryTagFilter").value;
-  const errReason = $("libraryErrorFilter").value;
+  const errReason = $("libraryErrorFilter") ? $("libraryErrorFilter").value : "";
   const params = new URLSearchParams({ filter_mode: state.libraryFilter });
   if (q) params.set("q", q);
   if (tag) params.set("source_tag", tag);
@@ -551,7 +561,14 @@ async function loadLibrary() {
   const res = await fetch(`/api/cards?${params.toString()}`);
   const data = await res.json();
   updateStatsUI(data.stats);
-  const cards = data.cards || [];
+  let cards = data.cards || [];
+  const famFilter = $("libraryFamiliarityFilter") ? $("libraryFamiliarityFilter").value : "all";
+  if (famFilter === "unmarked") {
+    cards = cards.filter((c) => !c.last_rating);
+  } else if (["1", "2", "3", "4"].includes(famFilter)) {
+    const target = Number(famFilter);
+    cards = cards.filter((c) => c.last_rating === target);
+  }
 
   const ungraded = cards.filter((c) => !c.ceec_level || !c.study_strategy).length;
   $("ungradedCount").textContent = ungraded;
@@ -582,12 +599,15 @@ function renderLibrary(cards) {
         <div class="vocab-card-badges">
           ${strategyStampHtml(c.ceec_level, c.study_strategy)}
           ${c.is_essay_vocab ? `<span class="stamp stamp-essay">作文可用</span>` : ""}
-          ${c.error_reason ? `<span class="stamp stamp-neutral">${escapeHtml(c.error_reason)}</span>` : ""}
+          <span class="stamp ${c.last_rating ? `rate-${c.last_rating}` : "stamp-neutral"}">${escapeHtml(
+            { 1: "熟悉度：忘記", 2: "熟悉度：模糊", 3: "熟悉度：記得", 4: "熟悉度：超熟" }[c.last_rating] || "尚未標記"
+          )}</span>
         </div>
         <div style="font-weight:700;color:var(--navy);">${escapeHtml(c.meaning_zh)}</div>
         ${c.secondary_meaning ? `<div style="font-size:0.84rem;color:var(--amber);">熟詞僻義：${escapeHtml(c.secondary_meaning)}</div>` : ""}
         ${c.word_family ? `<div style="font-size:0.84rem;">詞性家族：${escapeHtml(c.word_family)}</div>` : ""}
         ${c.confusable_words ? `<div style="font-size:0.84rem;color:var(--red);">易混淆：${escapeHtml(c.confusable_words)}</div>` : ""}
+        ${c.collocations ? `<div style="font-size:0.84rem;">搭配詞：${escapeHtml(c.collocations)}</div>` : ""}
         ${c.handwritten_note ? `<div style="font-size:0.84rem;color:var(--ink-muted);">筆記：${escapeHtml(c.handwritten_note)}</div>` : ""}
         ${c.context_sentence ? `<div style="font-size:0.84rem;">例句：${escapeHtml(c.context_sentence)}</div>` : ""}
         <div class="vocab-card-actions">
@@ -678,7 +698,14 @@ async function loadCheatSheet() {
   const res = await fetch("/api/cheat-sheet?limit=30");
   const data = await res.json();
   const grid = $("cheatSheetGrid");
-  const cards = data.cards || [];
+  let cards = data.cards || [];
+  const famFilter = $("libraryFamiliarityFilter") ? $("libraryFamiliarityFilter").value : "all";
+  if (famFilter === "unmarked") {
+    cards = cards.filter((c) => !c.last_rating);
+  } else if (["1", "2", "3", "4"].includes(famFilter)) {
+    const target = Number(famFilter);
+    cards = cards.filter((c) => c.last_rating === target);
+  }
   $("cheatSheetMeta").textContent = `收錄 ${cards.length} 個優先考點｜產出時間：${new Date().toLocaleString("zh-TW")}`;
 
   if (!cards.length) {
@@ -722,9 +749,12 @@ async function loadNotes() {
       (n) => `
       <div class="note-tile">
         <img src="${escapeHtml(n.image_url)}" alt="訂正原圖" onclick="openSingleNoteModal(${n.id})" />
-        <div class="note-tile-info">
-          <strong>${escapeHtml(n.source_tag)}</strong>
-          <div style="color:var(--ink-muted);">擷取 ${n.card_count} 個單字</div>
+        <div class="note-tile-info" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <div>
+            <strong>${escapeHtml(n.source_tag)}</strong>
+            <div style="color:var(--ink-muted);">擷取 ${n.card_count} 個單字</div>
+          </div>
+          <button class="btn btn-sm btn-danger" type="button" onclick="deleteNoteTile(${n.id})">刪除</button>
         </div>
       </div>`
     )
@@ -734,6 +764,19 @@ async function loadNotes() {
 window.openSingleNoteModal = (id) => {
   const n = state.notesMap.get(id);
   if (n) showNotesModal(n.source_tag, [n]);
+};
+
+window.deleteNoteTile = async (id) => {
+  if (!confirm("確定要刪除這張訂正原圖嗎？")) return;
+  const res = await fetch(`/api/notes/${id}`, { method: "DELETE" });
+  if (!res.ok) {
+    showToast("刪除原圖失敗");
+    return;
+  }
+  const data = await res.json();
+  updateStatsUI(data.stats);
+  showToast("已刪除訂正原圖");
+  loadNotes();
 };
 
 window.showNotesModal = (title, notes) => {
@@ -759,7 +802,7 @@ function bindEvents() {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
-  $("syncInfoBtn").addEventListener("click", () => switchTab("notes"));
+  if ($("syncInfoBtn")) $("syncInfoBtn").addEventListener("click", () => switchTab("notes"));
   $("cameraInput").addEventListener("change", (e) => handleImageSelected(e.target.files[0]));
   $("fileInput").addEventListener("change", (e) => handleImageSelected(e.target.files[0]));
 
@@ -802,7 +845,8 @@ function bindEvents() {
 
   $("searchInput").addEventListener("input", loadLibrary);
   $("libraryTagFilter").addEventListener("change", loadLibrary);
-  $("libraryErrorFilter").addEventListener("change", loadLibrary);
+  if ($("libraryErrorFilter")) $("libraryErrorFilter").addEventListener("change", loadLibrary);
+  if ($("libraryFamiliarityFilter")) $("libraryFamiliarityFilter").addEventListener("change", loadLibrary);
   document.querySelectorAll(".filter-chip").forEach((chip) => {
     chip.addEventListener("click", () => {
       document.querySelectorAll(".filter-chip").forEach((c) => c.classList.remove("active"));
@@ -829,15 +873,16 @@ function bindEvents() {
     }
   });
 
-  $("refreshAnalyticsBtn").addEventListener("click", loadWeaknessAnalytics);
-  $("generateCheatSheetBtn").addEventListener("click", loadCheatSheet);
-  $("printCheatSheetBtn").addEventListener("click", () => window.print());
+  if ($("refreshAnalyticsBtn")) $("refreshAnalyticsBtn").addEventListener("click", loadWeaknessAnalytics);
+  if ($("generateCheatSheetBtn")) $("generateCheatSheetBtn").addEventListener("click", loadCheatSheet);
+  if ($("printCheatSheetBtn")) $("printCheatSheetBtn").addEventListener("click", () => window.print());
 
   $("closeModalBtn").addEventListener("click", closeModal);
   $("modalBackdrop").addEventListener("click", closeModal);
 
   document.addEventListener("keydown", (e) => {
-    const reviewVisible = $("tab-review").classList.contains("active");
+    const reviewEl = $("tab-review");
+    const reviewVisible = reviewEl && reviewEl.classList.contains("active");
     if (!reviewVisible || e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
     if (e.code === "Space" && !state.isRevealed && state.dueCards[state.currentDueIndex]) {
       e.preventDefault();
@@ -863,7 +908,21 @@ async function loadHomeGoogleAuth() {
     const statusEl = $("homeGoogleStatus");
     const loginBtn = $("homeGoogleLoginBtn");
     const logoutBtn = $("homeGoogleLogoutBtn");
+    const authGate = $("homeAuthGate");
+    const workspaceEls = document.querySelectorAll(".stats-strip, .nav-tabs, .main-content, .bottom-nav");
     if (!statusEl || !loginBtn || !logoutBtn) return;
+
+    if (data.google_oauth_enabled && !data.logged_in) {
+      if (authGate) authGate.classList.remove("hidden");
+      workspaceEls.forEach((el) => el.classList.add("hidden"));
+      statusEl.textContent = "";
+      loginBtn.classList.remove("hidden");
+      logoutBtn.classList.add("hidden");
+      return;
+    }
+
+    if (authGate) authGate.classList.add("hidden");
+    workspaceEls.forEach((el) => el.classList.remove("hidden"));
 
     if (data.logged_in && data.user) {
       statusEl.textContent = data.user.email;
@@ -871,11 +930,7 @@ async function loadHomeGoogleAuth() {
       logoutBtn.classList.remove("hidden");
     } else {
       statusEl.textContent = "";
-      if (data.google_oauth_enabled) {
-        loginBtn.classList.remove("hidden");
-      } else {
-        loginBtn.classList.add("hidden");
-      }
+      loginBtn.classList.add("hidden");
       logoutBtn.classList.add("hidden");
     }
   } catch {

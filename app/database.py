@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS notes (
 CREATE TABLE IF NOT EXISTS cards (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     term TEXT NOT NULL,
-    normalized_term TEXT NOT NULL UNIQUE,
+    normalized_term TEXT NOT NULL,
     pos TEXT NOT NULL DEFAULT '',
     phonetic TEXT NOT NULL DEFAULT '',
     meaning_zh TEXT NOT NULL,
@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS cards (
     secondary_meaning TEXT NOT NULL DEFAULT '',
     word_family TEXT NOT NULL DEFAULT '',
     confusable_words TEXT NOT NULL DEFAULT '',
+    collocations TEXT NOT NULL DEFAULT '',
     is_essay_vocab INTEGER NOT NULL DEFAULT 0,
     essay_template TEXT NOT NULL DEFAULT '',
     error_reason TEXT NOT NULL DEFAULT '',
@@ -89,6 +90,7 @@ CARD_MIGRATIONS: list[tuple[str, str]] = [
     ("secondary_meaning", "TEXT NOT NULL DEFAULT ''"),
     ("word_family", "TEXT NOT NULL DEFAULT ''"),
     ("confusable_words", "TEXT NOT NULL DEFAULT ''"),
+    ("collocations", "TEXT NOT NULL DEFAULT ''"),
     ("is_essay_vocab", "INTEGER NOT NULL DEFAULT 0"),
     ("essay_template", "TEXT NOT NULL DEFAULT ''"),
     ("error_reason", "TEXT NOT NULL DEFAULT ''"),
@@ -112,6 +114,31 @@ def init_db(db_path: Path | None = None) -> None:
         }
         if "user_id" not in note_cols:
             conn.execute("ALTER TABLE notes ADD COLUMN user_id INTEGER")
+
+        table_sql_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='cards'"
+        ).fetchone()
+        if table_sql_row and "normalized_term TEXT NOT NULL UNIQUE" in (table_sql_row[0] or ""):
+            conn.execute("PRAGMA foreign_keys = OFF")
+            cols = [row[1] for row in conn.execute("PRAGMA table_info(cards)").fetchall()]
+            cols_csv = ", ".join(cols)
+            new_ddl = table_sql_row[0].replace(
+                "normalized_term TEXT NOT NULL UNIQUE",
+                "normalized_term TEXT NOT NULL",
+            )
+            new_ddl = new_ddl.replace("CREATE TABLE cards", "CREATE TABLE cards_migrated", 1)
+            new_ddl = new_ddl.replace('CREATE TABLE "cards"', 'CREATE TABLE "cards_migrated"', 1)
+            conn.execute(new_ddl)
+            conn.execute(f"INSERT INTO cards_migrated ({cols_csv}) SELECT {cols_csv} FROM cards")
+            conn.execute("DROP TABLE cards")
+            conn.execute("ALTER TABLE cards_migrated RENAME TO cards")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cards_due_at ON cards(due_at)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_cards_normalized ON cards(normalized_term)")
+            conn.execute("PRAGMA foreign_keys = ON")
+
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_cards_user_normalized ON cards(COALESCE(user_id, 0), normalized_term)"
+        )
         conn.commit()
 
 

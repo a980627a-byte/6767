@@ -40,6 +40,10 @@ class ExtractedVocabItem(BaseModel):
         default="",
         description="形近或易混淆字對比與區分口訣，例如 adapt（適應）/ adopt（採用）/ adept（熟練的）",
     )
+    collocations: str = Field(
+        default="",
+        description="常用搭配詞，依「英文搭配詞 中文」順序，例如 be exhausted by 因…筋疲力盡 / adapt to 適應",
+    )
     is_essay_vocab: bool = Field(
         default=False,
         description="是否為適合用在學測英文作文的高級替換動詞、形容詞、副詞或片語",
@@ -88,6 +92,7 @@ class CardUpdateRequest(BaseModel):
     secondary_meaning: str | None = None
     word_family: str | None = None
     confusable_words: str | None = None
+    collocations: str | None = None
     is_essay_vocab: bool | None = None
     essay_template: str | None = None
     error_reason: str | None = None

@@ -4,7 +4,14 @@ from PIL import Image
 
 from app.config import settings
 from app.database import init_db
+import pytest
 from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def _disable_google_oauth_in_tests(monkeypatch):
+    monkeypatch.setattr(settings, "google_client_id", "")
+    monkeypatch.setattr(settings, "google_client_secret", "")
 
 
 def make_test_image_bytes(color=(255, 255, 255)) -> bytes:

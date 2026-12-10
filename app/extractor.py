@@ -10,7 +10,7 @@ from app.models import ExtractedVocabItem, ExtractionEnvelope
 EXTRACTION_PROMPT = """你是一位專精台灣高中「學測英文」的筆記整理與考點分析助教。
 請仔細觀察這張學測英文考卷、模考題本或筆記照片，並遵守以下規則：
 1. **有紅筆標註的單字或片語全部都要抓出來（絕對不可遺漏）**：凡是出現紅筆畫底線、紅筆圈起來、紅筆打勾／打星號、紅筆箭頭、或旁邊有紅筆手寫中文翻譯／筆記的英文單字與片語，請務必逐一完整擷取。其他螢光筆或藍筆明顯標記的單字也一併擷取；沒有任何標記的普通印刷單字則不要抓。
-2. 若使用者在某字旁邊寫了中文意思，請優先保留他的意思在 `meaning_zh`，再用括號或分號補充學測常考核心義項；把「手寫補充或錯題原因」放到 `handwritten_note`。
+2. 若使用者在某字旁邊寫了紅字或手寫中文意思，請將該中文意思經過判斷與整理後，直接作為核心中文解釋放入 `meaning_zh`（例如 `因…筋疲力盡`）；`handwritten_note` 則專門用來補充「這個單字該注意的地方」（例如介系詞搭配、主動/被動用法、文法陷阱或大考常考提醒），不要只重複抄寫紅字中文。
 3. 盡量把變形動詞/複數名詞還原為原型（片語保留完整搭配結構，如 `take ... into account`、`attribute A to B`）。
 4. `context_sentence` 請從圖片該題目或文章中擷取原句；`cloze_sentence` 請將該原句中對應的目標單字/片語替換成 `_____`。
 5. **自動補完學測考點網（極重要）**：
@@ -22,7 +22,9 @@ EXTRACTION_PROMPT = """你是一位專精台灣高中「學測英文」的筆記
      - 若為 `常用片語`，標記為「必須會拼寫與介系詞搭配」。
    - `secondary_meaning`：若此字在學測常考「熟詞僻義」（如 address=處理/演講、harbor=心懷、coin=創造新詞），請務必寫出！
    - `word_family`：列出常用名詞/動詞/形容詞/副詞變化（對應文意選填詞性判斷）。
+   - `word_family`：列出詞性家族，請務必依「英文 詞性 中文」順序（例如 `vague (adj.) 模糊的 / vaguely (adv.) 模糊地`）。
    - `confusable_words`：若有形近或易混淆字（如 adapt/adopt/adept），請務必依「英文 詞性 中文」順序列出對比與口訣（例如 `adapt (v.) 適應 vs. adopt (v.) 領養、採用 vs. adept (adj.) 熟練的`）。
+   - `collocations`：列出該單字最常見的大考高頻搭配詞（1–3 組），依「英文搭配詞 中文」順序（例如 `be exhausted by 因…筋疲力盡 / adapt to 適應`）。
    - `synonyms`：列出同義字，請務必依「英文 詞性 中文」順序（例如 `adjust (v.) 調整；accommodate (v.) 適應`）。
    - `is_essay_vocab` 與 `essay_template`：若該字適合作文高級替換（如 deteriorate, substantially, attribute...to），設 `is_essay_vocab=true` 並提供一句可直接背誦的英文＋中文萬用句型。
    - `error_reason`：推測或標註最可能的錯因（五選一：`單字完全不認識`、`背過但忘記意思`、`介系詞片語背錯`、`看錯詞性`、`長難句結構看不懂`）。

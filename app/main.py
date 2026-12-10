@@ -138,6 +138,11 @@ def process_uploaded_image(raw_bytes: bytes, content_type: str | None) -> tuple[
 def serialize_card(conn, row) -> dict:
     card = dict(row)
     card["is_essay_vocab"] = bool(card.get("is_essay_vocab", 0))
+    last_log = conn.execute(
+        "SELECT rating FROM review_logs WHERE card_id = ? ORDER BY id DESC LIMIT 1",
+        (card["id"],),
+    ).fetchone()
+    card["last_rating"] = int(last_log["rating"]) if last_log else None
     linked_notes = conn.execute(
         """
         SELECT n.id, n.image_filename, n.source_tag, n.created_at
@@ -166,27 +171,43 @@ def serialize_card(conn, row) -> dict:
     return card
 
 
-def get_dashboard_stats(conn) -> dict:
+def get_dashboard_stats(conn, user_id: int | None = None) -> dict:
     now_iso = datetime.now(timezone.utc).isoformat()
     today_prefix = datetime.now(timezone.utc).date().isoformat()
+    scope_sql, scope_params = _user_scope_clause(user_id)
+    c_scope_sql, c_scope_params = _user_scope_clause(user_id, alias="c")
 
-    total_cards = conn.execute("SELECT COUNT(*) FROM cards").fetchone()[0]
+    total_cards = conn.execute(
+        f"SELECT COUNT(*) FROM cards WHERE {scope_sql}", scope_params
+    ).fetchone()[0]
     due_count = conn.execute(
-        "SELECT COUNT(*) FROM cards WHERE due_at <= ?", (now_iso,)
+        f"SELECT COUNT(*) FROM cards WHERE {scope_sql} AND due_at <= ?",
+        [*scope_params, now_iso],
     ).fetchone()[0]
     mastered_count = conn.execute(
-        "SELECT COUNT(*) FROM cards WHERE repetitions >= 2 AND interval_days >= 6"
+        f"SELECT COUNT(*) FROM cards WHERE {scope_sql} AND repetitions >= 2 AND interval_days >= 6",
+        scope_params,
     ).fetchone()[0]
     hard_cards_count = conn.execute(
-        "SELECT COUNT(*) FROM cards WHERE encounter_count >= 2 OR lapses >= 2"
+        f"SELECT COUNT(*) FROM cards WHERE {scope_sql} AND (encounter_count >= 2 OR lapses >= 2)",
+        scope_params,
     ).fetchone()[0]
-    total_notes = conn.execute("SELECT COUNT(*) FROM notes").fetchone()[0]
+    total_notes = conn.execute(
+        f"SELECT COUNT(*) FROM notes WHERE {scope_sql}", scope_params
+    ).fetchone()[0]
     reviewed_today = conn.execute(
-        "SELECT COUNT(*) FROM review_logs WHERE reviewed_at LIKE ?",
-        (f"{today_prefix}%",),
+        f"""
+        SELECT COUNT(*) FROM review_logs r
+        JOIN cards c ON c.id = r.card_id
+        WHERE {c_scope_sql} AND r.reviewed_at LIKE ?
+        """,
+        [*c_scope_params, f"{today_prefix}%"],
     ).fetchone()[0]
 
-    tag_rows = conn.execute("SELECT source_tags FROM cards WHERE source_tags != ''").fetchall()
+    tag_rows = conn.execute(
+        f"SELECT source_tags FROM cards WHERE {scope_sql} AND source_tags != ''",
+        scope_params,
+    ).fetchall()
     tags_set: set[str] = set()
     for r in tag_rows:
         for tag in r["source_tags"].split(","):
@@ -309,7 +330,7 @@ def google_callback(
             )
             user_id = int(cur.lastrowid)
 
-    resp = RedirectResponse("/admin", status_code=302)
+    resp = RedirectResponse("/", status_code=302)
     resp.delete_cookie("google_oauth_state")
     resp.set_cookie(
         USER_COOKIE_NAME,
@@ -449,10 +470,11 @@ def serve_upload(filename: str) -> FileResponse:
 
 
 @app.get("/api/status")
-def api_status() -> dict:
+def api_status(request: Request) -> dict:
     gemini_configured = bool(settings.gemini_api_key.strip())
+    user_id = get_current_user_id(request)
     with get_db() as conn:
-        stats = get_dashboard_stats(conn)
+        stats = get_dashboard_stats(conn, user_id=user_id)
     return {
         "gemini_configured": gemini_configured,
         "api_key_masked": mask_api_key(settings.gemini_api_key),
@@ -487,13 +509,15 @@ def update_gemini_settings(payload: GeminiSettingsRequest) -> dict:
 
 
 @app.get("/api/stats")
-def api_stats() -> dict:
+def api_stats(request: Request) -> dict:
+    user_id = get_current_user_id(request)
     with get_db() as conn:
-        return get_dashboard_stats(conn)
+        return get_dashboard_stats(conn, user_id=user_id)
 
 
 @app.post("/api/notes/extract", response_model=ExtractionResponse)
 async def extract_note(
+    request: Request,
     file: UploadFile = File(...),
     source_tag: str = Form("未分類"),
     custom_hint: str = Form(""),
@@ -521,13 +545,14 @@ async def extract_note(
 
     now_iso = datetime.now(timezone.utc).isoformat()
     clean_tag = source_tag.strip() or "未分類"
+    user_id = require_user_id_if_oauth(request)
     with get_db() as conn:
         cur = conn.execute(
             """
-            INSERT INTO notes (image_filename, source_tag, custom_hint, extractor_mode, created_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO notes (image_filename, source_tag, custom_hint, extractor_mode, created_at, user_id)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (filename, clean_tag, custom_hint.strip(), mode, now_iso),
+            (filename, clean_tag, custom_hint.strip(), mode, now_iso, user_id),
         )
         note_id = cur.lastrowid
 
@@ -542,10 +567,12 @@ async def extract_note(
 
 
 @app.post("/api/cards/batch")
-def save_cards_batch(payload: SaveCardsRequest) -> dict:
+def save_cards_batch(request: Request, payload: SaveCardsRequest) -> dict:
     if not payload.items:
         raise HTTPException(status_code=400, detail="至少需要保留一個單字或片語")
 
+    user_id = require_user_id_if_oauth(request)
+    scope_sql, scope_params = _user_scope_clause(user_id)
     now_iso = datetime.now(timezone.utc).isoformat()
     clean_tag = payload.source_tag.strip() or "未分類"
     created_count = 0
@@ -572,7 +599,8 @@ def save_cards_batch(payload: SaveCardsRequest) -> dict:
                 item.ceec_level, item.study_strategy
             )
             existing = conn.execute(
-                "SELECT * FROM cards WHERE normalized_term = ?", (norm,)
+                f"SELECT * FROM cards WHERE normalized_term = ? AND {scope_sql}",
+                [norm, *scope_params],
             ).fetchone()
 
             if existing:
@@ -597,6 +625,7 @@ def save_cards_batch(payload: SaveCardsRequest) -> dict:
                 new_secondary = existing["secondary_meaning"] or item.secondary_meaning.strip()
                 new_family = existing["word_family"] or item.word_family.strip()
                 new_confusable = existing["confusable_words"] or item.confusable_words.strip()
+                new_collocations = existing["collocations"] or item.collocations.strip()
                 new_essay_flag = int(bool(existing["is_essay_vocab"]) or item.is_essay_vocab)
                 new_essay_tpl = existing["essay_template"] or item.essay_template.strip()
                 new_err_reason = item.error_reason.strip() or existing["error_reason"]
@@ -615,6 +644,7 @@ def save_cards_batch(payload: SaveCardsRequest) -> dict:
                         secondary_meaning = ?,
                         word_family = ?,
                         confusable_words = ?,
+                        collocations = ?,
                         is_essay_vocab = ?,
                         essay_template = ?,
                         error_reason = ?,
@@ -633,6 +663,7 @@ def save_cards_batch(payload: SaveCardsRequest) -> dict:
                         new_secondary,
                         new_family,
                         new_confusable,
+                        new_collocations,
                         new_essay_flag,
                         new_essay_tpl,
                         new_err_reason,
@@ -650,11 +681,11 @@ def save_cards_batch(payload: SaveCardsRequest) -> dict:
                         term, normalized_term, pos, phonetic, meaning_zh,
                         handwritten_note, context_sentence, cloze_sentence,
                         synonyms, ceec_level, study_strategy, secondary_meaning,
-                        word_family, confusable_words, is_essay_vocab, essay_template,
+                        word_family, confusable_words, collocations, is_essay_vocab, essay_template,
                         error_reason, source_tags, encounter_count,
                         repetitions, interval_days, ease_factor, lapses,
-                        due_at, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, 2.5, 0, ?, ?, ?)
+                        due_at, created_at, updated_at, user_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, 2.5, 0, ?, ?, ?, ?)
                     """,
                     (
                         term,
@@ -671,6 +702,7 @@ def save_cards_batch(payload: SaveCardsRequest) -> dict:
                         item.secondary_meaning.strip(),
                         item.word_family.strip(),
                         item.confusable_words.strip(),
+                        item.collocations.strip(),
                         1 if item.is_essay_vocab else 0,
                         item.essay_template.strip(),
                         item.error_reason.strip(),
@@ -678,6 +710,7 @@ def save_cards_batch(payload: SaveCardsRequest) -> dict:
                         now_iso,
                         now_iso,
                         now_iso,
+                        user_id,
                     ),
                 )
                 card_id = cur.lastrowid
@@ -693,7 +726,7 @@ def save_cards_batch(payload: SaveCardsRequest) -> dict:
                 )
             saved_ids.append(card_id)
 
-        stats = get_dashboard_stats(conn)
+        stats = get_dashboard_stats(conn, user_id=user_id)
 
     return {
         "created_count": created_count,
@@ -705,12 +738,15 @@ def save_cards_batch(payload: SaveCardsRequest) -> dict:
 
 @app.get("/api/cards/due")
 def get_due_cards(
+    request: Request,
     source_tag: str = Query(default=""),
     limit: int = Query(default=30, ge=1, le=100),
 ) -> dict:
     now_iso = datetime.now(timezone.utc).isoformat()
-    sql = "SELECT * FROM cards WHERE due_at <= ?"
-    params: list = [now_iso]
+    user_id = get_current_user_id(request)
+    scope_sql, scope_params = _user_scope_clause(user_id)
+    sql = f"SELECT * FROM cards WHERE {scope_sql} AND due_at <= ?"
+    params: list = [*scope_params, now_iso]
     if source_tag.strip():
         sql += " AND source_tags LIKE ?"
         params.append(f"%{source_tag.strip()}%")
@@ -720,7 +756,7 @@ def get_due_cards(
     with get_db() as conn:
         rows = conn.execute(sql, params).fetchall()
         cards = [serialize_card(conn, row) for row in rows]
-        stats = get_dashboard_stats(conn)
+        stats = get_dashboard_stats(conn, user_id=user_id)
     return {"cards": cards, "stats": stats}
 
 
@@ -729,6 +765,13 @@ def _user_scope_clause(user_id: int | None, alias: str = "") -> tuple[str, list]
     if user_id is not None:
         return f"{prefix}user_id = ?", [user_id]
     return f"{prefix}user_id IS NULL", []
+
+
+def require_user_id_if_oauth(request: Request) -> int | None:
+    user_id = get_current_user_id(request)
+    if settings.google_client_id.strip() and settings.google_client_secret.strip() and user_id is None:
+        raise HTTPException(status_code=401, detail="請先使用 Google 帳號登入")
+    return user_id
 
 
 @app.get("/api/cards")
@@ -769,7 +812,7 @@ def list_cards(
     with get_db() as conn:
         rows = conn.execute(sql, params).fetchall()
         cards = [serialize_card(conn, row) for row in rows]
-        stats = get_dashboard_stats(conn)
+        stats = get_dashboard_stats(conn, user_id=user_id)
     return {"cards": cards, "stats": stats}
 
 
@@ -1195,21 +1238,55 @@ def update_card(card_id: int, payload: CardUpdateRequest) -> dict:
 
 
 @app.delete("/api/cards/{card_id}")
-def delete_card(card_id: int) -> dict:
+def delete_card(card_id: int, request: Request) -> dict:
+    user_id = require_user_id_if_oauth(request)
+    scope_sql, scope_params = _user_scope_clause(user_id)
     with get_db() as conn:
-        cur = conn.execute("DELETE FROM cards WHERE id = ?", (card_id,))
+        cur = conn.execute(
+            f"DELETE FROM cards WHERE id = ? AND {scope_sql}",
+            [card_id, *scope_params],
+        )
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="找不到單字卡片")
-        stats = get_dashboard_stats(conn)
+        stats = get_dashboard_stats(conn, user_id=user_id)
+    return {"deleted": True, "stats": stats}
+
+
+@app.delete("/api/notes/{note_id}")
+def delete_note(note_id: int, request: Request) -> dict:
+    user_id = require_user_id_if_oauth(request)
+    scope_sql, scope_params = _user_scope_clause(user_id)
+    with get_db() as conn:
+        note = conn.execute(
+            f"SELECT id, image_filename FROM notes WHERE id = ? AND {scope_sql}",
+            [note_id, *scope_params],
+        ).fetchone()
+        if not note:
+            raise HTTPException(status_code=404, detail="找不到訂正原圖")
+        conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
+        remaining = conn.execute(
+            "SELECT COUNT(*) FROM notes WHERE image_filename = ?",
+            (note["image_filename"],),
+        ).fetchone()[0]
+        if remaining == 0 and note["image_filename"]:
+            img_path = settings.uploads_dir / note["image_filename"]
+            if img_path.exists():
+                img_path.unlink(missing_ok=True)
+        stats = get_dashboard_stats(conn, user_id=user_id)
     return {"deleted": True, "stats": stats}
 
 
 @app.post("/api/cards/{card_id}/review")
-def submit_review(card_id: int, payload: ReviewSubmitRequest) -> dict:
+def submit_review(card_id: int, payload: ReviewSubmitRequest, request: Request) -> dict:
     now = datetime.now(timezone.utc)
     now_iso = now.isoformat()
+    user_id = get_current_user_id(request)
+    scope_sql, scope_params = _user_scope_clause(user_id)
     with get_db() as conn:
-        card = conn.execute("SELECT * FROM cards WHERE id = ?", (card_id,)).fetchone()
+        card = conn.execute(
+            f"SELECT * FROM cards WHERE id = ? AND {scope_sql}",
+            [card_id, *scope_params],
+        ).fetchone()
         if not card:
             raise HTTPException(status_code=404, detail="找不到單字卡片")
 
@@ -1254,7 +1331,7 @@ def submit_review(card_id: int, payload: ReviewSubmitRequest) -> dict:
         )
         updated = conn.execute("SELECT * FROM cards WHERE id = ?", (card_id,)).fetchone()
         serialized = serialize_card(conn, updated)
-        stats = get_dashboard_stats(conn)
+        stats = get_dashboard_stats(conn, user_id=user_id)
     return {"card": serialized, "stats": stats}
 
 

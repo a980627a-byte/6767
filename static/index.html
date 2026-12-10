@@ -15,17 +15,21 @@
         <div class="brand-mark">英</div>
         <div>
           <h1>學測英文訂正本</h1>
-          <p class="subtitle">手寫筆記擷取 ・ 大考分級策略 ・ 間隔重複</p>
+          <p class="subtitle">手寫筆記擷取 ・ 大考分級策略 ・ 自由熟悉度複習</p>
         </div>
       </div>
       <div class="header-actions" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <span id="homeGoogleStatus" class="hint" style="margin:0;font-size:0.82rem;"></span>
         <a id="homeGoogleLoginBtn" href="/auth/google/login" class="btn btn-primary btn-sm hidden" style="text-decoration:none;">Google 登入</a>
         <button id="homeGoogleLogoutBtn" class="btn btn-outline btn-sm hidden" type="button">登出</button>
-        <button id="syncInfoBtn" class="btn btn-outline btn-sm" type="button">手機連線</button>
-        <a href="/admin" class="btn btn-outline btn-sm" style="text-decoration:none;">管理</a>
       </div>
     </header>
+
+    <section id="homeAuthGate" class="card panel hidden" style="max-width:440px;margin:40px auto;text-align:center;">
+      <h2>歡迎使用學測英文訂正本</h2>
+      <p class="hint">請先使用 Google 帳號登入，即可建立專屬的個人單字庫與訂正紀錄。</p>
+      <a href="/auth/google/login" class="btn btn-primary btn-block" style="text-decoration:none;margin-top:12px;">使用 Google 帳號登入</a>
+    </section>
 
     <section class="stats-strip no-print" aria-label="學習統計">
       <div class="stat-card">
@@ -50,7 +54,6 @@
       <button class="nav-btn active" data-tab="capture" type="button">拍照訂正</button>
       <a class="nav-btn" href="/review" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;">複習字卡 <span id="reviewBadgeCount" class="mini-badge">0</span></a>
       <button class="nav-btn" data-tab="library" type="button">單字庫</button>
-      <button class="nav-btn" data-tab="analytics" type="button">弱點與急救單</button>
       <button class="nav-btn" data-tab="notes" type="button">訂正原圖</button>
     </nav>
 
@@ -85,6 +88,7 @@
                 <button type="button" class="tag-chip" data-tag="北模/全模">北模/全模</button>
                 <button type="button" class="tag-chip" data-tag="單字/雜誌">單字/雜誌</button>
                 <button type="button" class="tag-chip" data-tag="段考錯題">段考錯題</button>
+                <button type="button" class="tag-chip" data-tag="參考書">參考書</button>
               </div>
               <input id="sourceTagInput" type="text" value="歷屆學測" placeholder="例如：113學測、北模二" />
             </div>
@@ -138,16 +142,17 @@
               <button class="filter-chip" data-filter="essay" type="button">作文可用</button>
             </div>
             <div class="select-group">
-              <select id="libraryErrorFilter" aria-label="錯因篩選">
-                <option value="">全部錯因</option>
-                <option value="單字完全不認識">單字完全不認識</option>
-                <option value="背過但忘記意思">背過但忘記意思</option>
-                <option value="介系詞片語背錯">介系詞片語背錯</option>
-                <option value="看錯詞性">看錯詞性</option>
-                <option value="長難句結構看不懂">長難句結構看不懂</option>
-              </select>
+
               <select id="libraryTagFilter" aria-label="來源標籤篩選">
                 <option value="">全部來源</option>
+              </select>
+              <select id="libraryFamiliarityFilter" aria-label="依熟悉度篩選字庫">
+                <option value="all">全部熟悉度</option>
+                <option value="unmarked">尚未標記</option>
+                <option value="1">1. 忘記</option>
+                <option value="2">2. 模糊</option>
+                <option value="3">3. 記得</option>
+                <option value="4">4. 超熟</option>
               </select>
             </div>
           </div>
@@ -156,54 +161,8 @@
         <div id="libraryList" class="library-list"></div>
       </section>
 
-      <!-- TAB 4: WEAKNESS ANALYTICS & EXAM CHEAT SHEET -->
-      <section id="tab-analytics" class="tab-panel">
-        <div class="analytics-grid no-print">
-          <div class="card panel">
-            <div class="panel-header-row">
-              <h2>弱點診斷與錯因統計</h2>
-              <button id="refreshAnalyticsBtn" class="btn btn-sm btn-outline" type="button">更新統計</button>
-            </div>
-            <div id="weaknessInsight" class="insight-banner">載入診斷中...</div>
-            <div id="errorBreakdownBars" class="breakdown-list"></div>
-            <h3 class="sub-heading">大考中心詞彙分級分布</h3>
-            <div id="levelPills" class="quick-tags"></div>
-          </div>
-
-          <div class="card panel">
-            <h2>高頻頑固錯題</h2>
-            <p class="hint">依「忘記次數 + 重複標記次數」排序，集中處理最常失分的字。</p>
-            <div id="stubbornList" class="stubborn-list"></div>
-          </div>
-        </div>
-
-        <div class="card panel cheat-sheet-card">
-          <div class="panel-header-row no-print">
-            <div>
-              <h2>考前 30 分鐘急救精華單（Top 30）</h2>
-              <p class="hint" style="margin-bottom:0;">濃縮忘記次數最多與重複標記的前 30 個單字片語，進考場前快速掃過。</p>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button id="generateCheatSheetBtn" class="btn btn-outline btn-sm" type="button">重新整理</button>
-              <button id="printCheatSheetBtn" class="btn btn-primary btn-sm" type="button">列印 / 存成 A4</button>
-            </div>
-          </div>
-          <div class="print-only-header">
-            <h2>學測英文考前 30 分鐘急救精華單（Top 30）</h2>
-            <p id="cheatSheetMeta"></p>
-          </div>
-          <div id="cheatSheetGrid" class="cheat-sheet-grid"></div>
-        </div>
-      </section>
-
-      <!-- TAB 5: NOTES & SYNC -->
+      <!-- TAB 5: NOTES -->
       <section id="tab-notes" class="tab-panel">
-        <div class="card panel sync-panel">
-          <h2>手機拍照與電腦同步網址</h2>
-          <p class="hint">手機與電腦連上同一個 Wi-Fi 後，在手機瀏覽器打開下方網址即可直接拍照上傳，兩邊單字庫即時同步。</p>
-          <div id="lanUrlsBox" class="lan-urls"></div>
-        </div>
-
         <div class="card panel">
           <h2>已上傳的訂正原圖</h2>
           <div id="notesGrid" class="notes-grid"></div>
@@ -215,7 +174,6 @@
       <button class="bottom-btn active" data-tab="capture" type="button">拍照</button>
       <a class="bottom-btn" href="/review" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;">複習</a>
       <button class="bottom-btn" data-tab="library" type="button">字庫</button>
-      <button class="bottom-btn" data-tab="analytics" type="button">診斷</button>
       <button class="bottom-btn" data-tab="notes" type="button">原圖</button>
     </nav>
   </div>
