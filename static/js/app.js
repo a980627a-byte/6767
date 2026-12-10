@@ -381,7 +381,7 @@ async function runExtraction() {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result || "");
       reader.onerror = () => resolve("");
-      reader.readAsDataURL(compressedBlob);
+      reader.readAsDataURL(state.selectedBlob);
     });
     const fd = new FormData();
     fd.append("file", compressedBlob, state.selectedFileName || "note.jpg");
