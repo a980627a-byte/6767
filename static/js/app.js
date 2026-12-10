@@ -612,7 +612,6 @@ function renderLibrary(cards) {
         ${c.context_sentence ? `<div style="font-size:0.84rem;">例句：${escapeHtml(c.context_sentence)}</div>` : ""}
         <div class="vocab-card-actions">
           <button class="btn btn-sm btn-outline" type="button" onclick="speakCardFromLibrary(${c.id})">發音</button>
-          ${c.notes && c.notes.length ? `<button class="btn btn-sm btn-outline" type="button" onclick="openLibraryNoteModal(${c.id})">原圖</button>` : ""}
           <button class="btn btn-sm btn-danger" type="button" onclick="deleteLibraryCard(${c.id})">刪除</button>
         </div>
       </article>`

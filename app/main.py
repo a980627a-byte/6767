@@ -528,9 +528,10 @@ async def extract_note(
         raise HTTPException(status_code=400, detail="請選擇或拍攝一張圖片")
 
     processed_bytes, mime_type, ext = process_uploaded_image(raw_bytes, file.content_type)
-    filename = f"{uuid.uuid4().hex}{ext}"
-    save_path = settings.uploads_dir / filename
-    save_path.write_bytes(processed_bytes)
+    filename = ""
+    api_key = get_effective_gemini_api_key(
+        None, None
+    ) if False else settings.gemini_api_key.strip()
 
     try:
         mode, envelope = extract_vocab_from_image(

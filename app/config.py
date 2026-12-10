@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 import secrets
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -36,6 +37,8 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+if os.environ.get("VERCEL") and settings.data_dir == BASE_DIR / "data":
+    settings.data_dir = Path("/tmp/data")
 settings.data_dir.mkdir(parents=True, exist_ok=True)
 settings.uploads_dir.mkdir(parents=True, exist_ok=True)
 
