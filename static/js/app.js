@@ -418,18 +418,10 @@ async function saveBatchCards() {
   const btn = $("saveBatchBtn");
   btn.disabled = true;
   try {
-    const res = await fetch("/api/cards/batch", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        note_id: state.currentNoteId,
-        source_tag: $("sourceTagInput").value.trim() || state.currentSourceTag,
-        items: selected,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "儲存失敗");
-
+    const data = VocabStore.saveBatch(
+      selected,
+      $("sourceTagInput").value.trim() || state.currentSourceTag
+    );
     updateStatsUI(data.stats);
     showToast(`已新增 ${data.created_count} 筆、合併重複 ${data.merged_count} 筆`);
     state.extractedItems = [];
@@ -585,27 +577,17 @@ async function loadLibrary() {
   const q = $("searchInput").value.trim();
   const tag = $("libraryTagFilter").value;
   const errReason = $("libraryErrorFilter") ? $("libraryErrorFilter").value : "";
-  const params = new URLSearchParams({ filter_mode: state.libraryFilter });
-  if (q) params.set("q", q);
-  if (tag) params.set("source_tag", tag);
-  if (errReason) params.set("error_reason", errReason);
-
-  const res = await fetch(`/api/cards?${params.toString()}`);
-  const data = await res.json();
-  updateStatsUI(data.stats);
-  let cards = data.cards || [];
   const famFilter = $("libraryFamiliarityFilter") ? $("libraryFamiliarityFilter").value : "all";
-  if (famFilter === "unmarked") {
-    cards = cards.filter((c) => !c.last_rating);
-  } else if (["1", "2", "3", "4"].includes(famFilter)) {
-    const target = Number(famFilter);
-    cards = cards.filter((c) => c.last_rating === target);
-  }
-
-  const ungraded = cards.filter((c) => !c.ceec_level || !c.study_strategy).length;
-  $("ungradedCount").textContent = ungraded;
-  $("enrichBanner").classList.toggle("hidden", ungraded === 0 || state.libraryFilter !== "all" || Boolean(q));
-
+  const data = VocabStore.queryCards({
+    q,
+    source_tag: tag,
+    filter_mode: state.libraryFilter,
+    familiarity: famFilter,
+  });
+  updateStatsUI(data.stats);
+  const cards = data.cards || [];
+  $("ungradedCount").textContent = 0;
+  $("enrichBanner").classList.add("hidden");
   renderLibrary(cards);
 }
 
@@ -663,11 +645,10 @@ window.openLibraryNoteModal = (id) => {
 
 window.deleteLibraryCard = async (id) => {
   if (!confirm("確定要刪除這張單字卡嗎？")) return;
-  const res = await fetch(`/api/cards/${id}`, { method: "DELETE" });
-  if (res.ok) {
-    showToast("已刪除單字卡");
-    loadLibrary();
-  }
+  const data = VocabStore.deleteCard(id);
+  updateStatsUI(data.stats);
+  showToast("已刪除單字卡");
+  loadLibrary();
 };
 
 /* ---------- ANALYTICS & CHEAT SHEET TAB ---------- */
@@ -956,10 +937,14 @@ async function loadHomeGoogleAuth() {
     workspaceEls.forEach((el) => el.classList.remove("hidden"));
 
     if (data.logged_in && data.user) {
+      VocabStore.init(data.user.email);
+      updateStatsUI(VocabStore.getStats());
       statusEl.textContent = data.user.email;
       loginBtn.classList.add("hidden");
       logoutBtn.classList.remove("hidden");
     } else {
+      VocabStore.init("guest");
+      updateStatsUI(VocabStore.getStats());
       statusEl.textContent = "";
       loginBtn.classList.add("hidden");
       logoutBtn.classList.add("hidden");

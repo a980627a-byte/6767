@@ -57,40 +57,22 @@ function speakEnglish(text) {
 }
 
 async function loadTags() {
-  try {
-    const res = await fetch("/api/stats");
-    if (!res.ok) return;
-    const stats = await res.json();
-    const select = $("reviewTagFilter");
-    const current = select.value;
-    const tags = stats.source_tags || [];
-    select.innerHTML =
-      `<option value="">全部來源</option>` +
-      tags.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
-    select.value = current;
-  } catch {
-    // ignore
-  }
+  const stats = VocabStore.getStats();
+  const select = $("reviewTagFilter");
+  const current = select.value;
+  const presetTags = ["歷屆學測", "北模/全模", "單字/雜誌", "段考錯題", "參考書"];
+  const tags = Array.from(new Set([...presetTags, ...(stats.source_tags || [])]));
+  select.innerHTML =
+    `<option value="">全部來源</option>` +
+    tags.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
+  select.value = current;
 }
 
 async function loadReviewCards() {
   const tag = $("reviewTagFilter").value;
   const famFilter = $("reviewFamiliarityFilter").value;
-  const params = new URLSearchParams();
-  if (tag) params.set("source_tag", tag);
-
-  const res = await fetch(`/api/cards?${params.toString()}`);
-  const data = await res.json();
-  let cards = data.cards || [];
-
-  if (famFilter === "unmarked") {
-    cards = cards.filter((c) => !c.last_rating && !state.markedRatings[c.id]);
-  } else if (famFilter === "marked") {
-    cards = cards.filter((c) => Boolean(c.last_rating) || Boolean(state.markedRatings[c.id]));
-  } else if (["1", "2", "3", "4"].includes(famFilter)) {
-    const targetRating = Number(famFilter);
-    cards = cards.filter((c) => (state.markedRatings[c.id] || c.last_rating) === targetRating);
-  }
+  const data = VocabStore.queryCards({ source_tag: tag, familiarity: famFilter });
+  let cards = [...(data.cards || [])];
 
   for (let i = cards.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -276,16 +258,9 @@ window.handleCardClick = (e) => {
 window.submitCardRating = async (rating) => {
   const card = state.cards[state.currentIndex];
   if (!card) return;
-  const res = await fetch(`/api/cards/${card.id}/review`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ rating }),
-  });
-  if (!res.ok) {
-    showToast("標記失敗，請稍後再試");
-    return;
-  }
+  VocabStore.rateCard(card.id, rating);
   state.markedRatings[card.id] = rating;
+  card.last_rating = rating;
   card.last_reviewed_at = new Date().toISOString();
   showToast(`已標記「${FAMILIARITY_LABELS[rating]}」`);
   state.currentIndex += 1;
@@ -338,6 +313,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           </div>`;
         return;
       }
+      VocabStore.init(me.user?.email || "guest");
     }
   } catch {
     // ignore
