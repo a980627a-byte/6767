@@ -1,10 +1,12 @@
 window.VocabStore = (() => {
   let currentKey = "gsat_vocab_cards_guest";
+  let notesKey = "gsat_vocab_notes_guest";
   let todayKey = "gsat_vocab_today_guest";
 
   function init(email) {
     const safe = (email || "guest").trim().toLowerCase() || "guest";
     currentKey = `gsat_vocab_cards_${safe}`;
+    notesKey = `gsat_vocab_notes_${safe}`;
     todayKey = `gsat_vocab_today_${safe}`;
   }
 
@@ -127,7 +129,7 @@ window.VocabStore = (() => {
           last_reviewed_at: null,
           created_at: now,
           updated_at: now,
-          notes: [],
+          notes: Array.isArray(item.notes) ? item.notes : [],
         });
         createdCount += 1;
       }
@@ -185,5 +187,41 @@ window.VocabStore = (() => {
     return { card, stats: getStats() };
   }
 
-  return { init, getCards, getStats, saveBatch, queryCards, deleteCard, rateCard };
+  function getNotes() {
+    try {
+      const raw = localStorage.getItem(notesKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function setNotes(notes) {
+    localStorage.setItem(notesKey, JSON.stringify(notes));
+  }
+
+  function saveNote({ image_url, source_tag, card_count }) {
+    if (!image_url) return null;
+    const notes = getNotes();
+    const maxId = notes.reduce((m, n) => Math.max(m, Number(n.id || 0)), 0);
+    const note = {
+      id: maxId + 1,
+      image_url,
+      source_tag: (source_tag || "").trim() || "未分類",
+      card_count: Number(card_count || 0),
+      created_at: new Date().toISOString(),
+    };
+    notes.unshift(note);
+    setNotes(notes);
+    return note;
+  }
+
+  function deleteNote(id) {
+    const notes = getNotes().filter((n) => Number(n.id) !== Number(id));
+    setNotes(notes);
+    return { deleted: true, stats: getStats() };
+  }
+
+  return { init, getCards, getNotes, saveNote, deleteNote, getStats, saveBatch, queryCards, deleteCard, rateCard };
 })();

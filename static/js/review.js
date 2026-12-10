@@ -118,6 +118,7 @@ function renderReviewStage() {
         </div>
         <div style="display:flex;gap:6px;">
           <button class="btn btn-sm btn-outline" type="button" onclick="speakCardTerm()">發音</button>
+          ${hasNotes ? `<button class="btn btn-sm btn-outline" type="button" onclick="openCurrentNoteModal()">看訂正原圖</button>` : ""}
         </div>
       </div>
 

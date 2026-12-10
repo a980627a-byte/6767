@@ -377,6 +377,12 @@ async function runExtraction() {
 
   try {
     const compressedBlob = await compressImageForUpload(state.selectedBlob);
+    state.currentImageDataUrl = await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result || "");
+      reader.onerror = () => resolve("");
+      reader.readAsDataURL(compressedBlob);
+    });
     const fd = new FormData();
     fd.append("file", compressedBlob, state.selectedFileName || "note.jpg");
     fd.append("source_tag", $("sourceTagInput").value.trim() || "未分類");
@@ -418,10 +424,20 @@ async function saveBatchCards() {
   const btn = $("saveBatchBtn");
   btn.disabled = true;
   try {
-    const data = VocabStore.saveBatch(
-      selected,
-      $("sourceTagInput").value.trim() || state.currentSourceTag
-    );
+    const tag = $("sourceTagInput").value.trim() || state.currentSourceTag;
+    const savedNote = state.currentImageDataUrl
+      ? VocabStore.saveNote({
+          image_url: state.currentImageDataUrl,
+          source_tag: tag,
+          card_count: selected.length,
+        })
+      : null;
+    const itemsWithNotes = selected.map((it) => ({
+      ...it,
+      notes: savedNote ? [savedNote] : [],
+    }));
+    const data = VocabStore.saveBatch(itemsWithNotes, tag);
+    state.currentImageDataUrl = "";
     updateStatsUI(data.stats);
     showToast(`已新增 ${data.created_count} 筆、合併重複 ${data.merged_count} 筆`);
     state.extractedItems = [];
@@ -626,6 +642,7 @@ function renderLibrary(cards) {
         ${c.context_sentence ? `<div style="font-size:0.84rem;">例句：${escapeHtml(c.context_sentence)}</div>` : ""}
         <div class="vocab-card-actions">
           <button class="btn btn-sm btn-outline" type="button" onclick="speakCardFromLibrary(${c.id})">發音</button>
+          ${c.notes && c.notes.length ? `<button class="btn btn-sm btn-outline" type="button" onclick="openLibraryNoteModal(${c.id})">原圖</button>` : ""}
           <button class="btn btn-sm btn-danger" type="button" onclick="deleteLibraryCard(${c.id})">刪除</button>
         </div>
       </article>`
@@ -746,10 +763,8 @@ async function loadCheatSheet() {
 
 /* ---------- NOTES TAB ---------- */
 async function loadNotes() {
-  const res = await fetch("/api/notes");
-  const data = await res.json();
   const grid = $("notesGrid");
-  const notes = data.notes || [];
+  const notes = VocabStore.getNotes();
   state.notesMap.clear();
   notes.forEach((n) => state.notesMap.set(n.id, n));
   if (!notes.length) {
@@ -780,12 +795,7 @@ window.openSingleNoteModal = (id) => {
 
 window.deleteNoteTile = async (id) => {
   if (!confirm("確定要刪除這張訂正原圖嗎？")) return;
-  const res = await fetch(`/api/notes/${id}`, { method: "DELETE" });
-  if (!res.ok) {
-    showToast("刪除原圖失敗");
-    return;
-  }
-  const data = await res.json();
+  const data = VocabStore.deleteNote(id);
   updateStatsUI(data.stats);
   showToast("已刪除訂正原圖");
   loadNotes();
