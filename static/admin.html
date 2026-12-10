@@ -72,45 +72,39 @@
         </div>
       </section>
 
-      <div class="analytics-grid">
-        <!-- Security & Access Lock -->
-        <section class="card panel">
-          <h2>1. 網站安全鎖與密碼設定</h2>
-          <p class="hint">若要部署到公網讓手機隨時連線，強烈建議開啟「全站密碼鎖」並設定管理員密碼，避免他人進入頁面消耗 API 額度。</p>
-          <div class="form-group">
-            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-              <input id="siteLockCheckbox" type="checkbox" style="width:auto;" />
-              <span>啟用全站存取密碼鎖（進入網站須先輸入密碼）</span>
-            </label>
-          </div>
-          <div class="form-group">
-            <label for="sitePasscodeInput">訪客／手機存取密碼 <small id="sitePasscodeStatus" style="color:var(--ink-muted);"></small></label>
-            <input id="sitePasscodeInput" type="password" placeholder="留空表示維持原設定；輸入新密碼可更新" autocomplete="new-password" />
-          </div>
-          <div class="form-group">
-            <label for="adminPasswordInput">管理員密碼 <small id="adminPwStatus" style="color:var(--ink-muted);"></small></label>
-            <input id="adminPasswordInput" type="password" placeholder="留空表示維持原設定；建議部署前務必設定" autocomplete="new-password" />
-          </div>
-          <button id="saveSecurityBtn" class="btn btn-primary" type="button">儲存安全設定</button>
-        </section>
+      <!-- Backup & Restore -->
+      <section class="card panel" style="margin-bottom:16px;">
+        <h2>資料備份與還原</h2>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <a href="/api/admin/backup" class="btn btn-primary btn-sm" style="text-decoration:none;">下載完整備份 (.zip)</a>
+          <button id="admEnrichBtn" class="btn btn-outline btn-sm" type="button">補齊大考分級</button>
+          <input id="restoreZipInput" type="file" accept=".zip" style="flex:1;min-width:200px;" />
+          <button id="restoreZipBtn" class="btn btn-danger btn-sm" type="button">上傳還原</button>
+        </div>
+      </section>
 
-        <!-- Backup & Restore -->
-        <section class="card panel">
-          <h2>2. 整站資料備份與還原（換電腦 / 部署搬家）</h2>
-          <p class="hint">可將目前所有單字卡、複習排程紀錄與訂正照片一鍵打包成 `.zip`；換新電腦或部署到雲端主機後直接上傳還原即可。</p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">
-            <a href="/api/admin/backup" class="btn btn-primary" style="text-decoration:none;">下載完整備份 (.zip)</a>
-            <button id="admEnrichBtn" class="btn btn-outline" type="button">一鍵補齊缺漏大考分級</button>
-          </div>
-          <div class="form-group" style="padding-top:12px;border-top:1px solid var(--border);">
-            <label for="restoreZipInput">從備份檔還原（將覆蓋目前資料庫）</label>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-              <input id="restoreZipInput" type="file" accept=".zip" style="flex:1;" />
-              <button id="restoreZipBtn" class="btn btn-danger" type="button">上傳並還原</button>
+      <details class="card panel" style="margin-bottom:16px;">
+        <summary style="cursor:pointer;font-weight:700;font-size:1rem;">進階設定與批次管理（安全鎖 / AI 金鑰 / 批次刪除）</summary>
+        <div style="margin-top:16px;">
+          <!-- Security & Access Lock -->
+          <section style="margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid var(--border);">
+            <h2>1. 網站安全鎖與密碼設定</h2>
+            <div class="form-group">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                <input id="siteLockCheckbox" type="checkbox" style="width:auto;" />
+                <span>啟用全站存取密碼鎖</span>
+              </label>
             </div>
-          </div>
-        </section>
-      </div>
+            <div class="form-group">
+              <label for="sitePasscodeInput">訪客密碼 <small id="sitePasscodeStatus" style="color:var(--ink-muted);"></small></label>
+              <input id="sitePasscodeInput" type="password" placeholder="留空維持原設定" autocomplete="new-password" />
+            </div>
+            <div class="form-group">
+              <label for="adminPasswordInput">管理員密碼 <small id="adminPwStatus" style="color:var(--ink-muted);"></small></label>
+              <input id="adminPasswordInput" type="password" placeholder="留空維持原設定" autocomplete="new-password" />
+            </div>
+            <button id="saveSecurityBtn" class="btn btn-primary btn-sm" type="button">儲存安全設定</button>
+          </section>
 
       <!-- Gemini API Management -->
       <section class="card panel" style="margin-bottom:16px;">
@@ -157,6 +151,8 @@
         </div>
         <div id="admNotesGrid" class="notes-grid" style="margin-top:12px;"></div>
       </section>
+        </div>
+      </details>
     </main>
   </div>
 
