@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>存取驗證｜學測英文訂正本</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+  <div class="app-shell" style="max-width:440px;padding-top:64px;">
+    <div class="card panel">
+      <div class="brand" style="margin-bottom:16px;">
+        <div class="brand-mark">英</div>
+        <div>
+          <h1>學測英文訂正本</h1>
+          <p class="subtitle">已啟用全站存取保護</p>
+        </div>
+      </div>
+
+      <form id="loginForm">
+        <div class="form-group">
+          <label for="passcodeInput">請輸入存取密碼</label>
+          <input id="passcodeInput" type="password" placeholder="輸入密碼" autocomplete="current-password" required autofocus />
+        </div>
+        <div id="loginError" class="hint" style="color:var(--red);display:none;"></div>
+        <button id="loginBtn" class="btn btn-primary btn-block" type="submit">進入訂正本</button>
+      </form>
+
+      <div style="margin-top:16px;text-align:right;">
+        <a href="/admin" style="font-size:0.82rem;color:var(--ink-muted);">前往管理模式</a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const password = document.getElementById("passcodeInput").value;
+      const errEl = document.getElementById("loginError");
+      errEl.style.display = "none";
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password, target: "site" }),
+      });
+      if (res.ok) {
+        window.location.href = "/";
+      } else {
+        const data = await res.json().catch(() => ({}));
+        errEl.textContent = data.detail || "密碼錯誤";
+        errEl.style.display = "block";
+      }
+    });
+  </script>
+</body>
+</html>

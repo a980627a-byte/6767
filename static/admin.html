@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>管理模式｜學測英文訂正本</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">管</div>
+        <div>
+          <h1>管理模式</h1>
+          <p class="subtitle">安全鎖定 ・ 整站備份還原 ・ 批次資料清理</p>
+        </div>
+      </div>
+      <div class="header-actions" style="display:flex;gap:8px;">
+        <a href="/" class="btn btn-outline btn-sm" style="text-decoration:none;">返回訂正本</a>
+        <button id="adminLogoutBtn" class="btn btn-outline btn-sm hidden" type="button">登出管理</button>
+      </div>
+    </header>
+
+    <!-- Admin Login Gate -->
+    <section id="adminAuthGate" class="card panel hidden" style="max-width:440px;margin:32px auto;">
+      <h2>進入管理模式</h2>
+      <p class="hint">請輸入管理員密碼以管理全站設定、備份與批次刪除資料。</p>
+      <form id="adminLoginForm">
+        <div class="form-group">
+          <label for="adminLoginPw">管理員密碼</label>
+          <input id="adminLoginPw" type="password" placeholder="輸入管理員密碼" required />
+        </div>
+        <button class="btn btn-primary btn-block" type="submit">驗證進入</button>
+      </form>
+    </section>
+
+    <!-- Admin Workspace -->
+    <main id="adminWorkspace" class="hidden">
+      <section class="stats-strip">
+        <div class="stat-card">
+          <span class="stat-label">收錄單字</span>
+          <strong id="admTotalCards" class="stat-value">0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">訂正原圖</span>
+          <strong id="admTotalNotes" class="stat-value">0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">資料庫大小</span>
+          <strong id="admDbSize" class="stat-value">0 KB</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">圖片佔用空間</span>
+          <strong id="admUploadsSize" class="stat-value">0 KB</strong>
+        </div>
+      </section>
+
+      <div class="analytics-grid">
+        <!-- Security & Access Lock -->
+        <section class="card panel">
+          <h2>1. 網站安全鎖與密碼設定</h2>
+          <p class="hint">若要部署到公網讓手機隨時連線，強烈建議開啟「全站密碼鎖」並設定管理員密碼，避免他人進入頁面消耗 API 額度。</p>
+          <div class="form-group">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input id="siteLockCheckbox" type="checkbox" style="width:auto;" />
+              <span>啟用全站存取密碼鎖（進入網站須先輸入密碼）</span>
+            </label>
+          </div>
+          <div class="form-group">
+            <label for="sitePasscodeInput">訪客／手機存取密碼 <small id="sitePasscodeStatus" style="color:var(--ink-muted);"></small></label>
+            <input id="sitePasscodeInput" type="password" placeholder="留空表示維持原設定；輸入新密碼可更新" autocomplete="new-password" />
+          </div>
+          <div class="form-group">
+            <label for="adminPasswordInput">管理員密碼 <small id="adminPwStatus" style="color:var(--ink-muted);"></small></label>
+            <input id="adminPasswordInput" type="password" placeholder="留空表示維持原設定；建議部署前務必設定" autocomplete="new-password" />
+          </div>
+          <button id="saveSecurityBtn" class="btn btn-primary" type="button">儲存安全設定</button>
+        </section>
+
+        <!-- Backup & Restore -->
+        <section class="card panel">
+          <h2>2. 整站資料備份與還原（換電腦 / 部署搬家）</h2>
+          <p class="hint">可將目前所有單字卡、複習排程紀錄與訂正照片一鍵打包成 `.zip`；換新電腦或部署到雲端主機後直接上傳還原即可。</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">
+            <a href="/api/admin/backup" class="btn btn-primary" style="text-decoration:none;">下載完整備份 (.zip)</a>
+            <button id="admEnrichBtn" class="btn btn-outline" type="button">一鍵補齊缺漏大考分級</button>
+          </div>
+          <div class="form-group" style="padding-top:12px;border-top:1px solid var(--border);">
+            <label for="restoreZipInput">從備份檔還原（將覆蓋目前資料庫）</label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <input id="restoreZipInput" type="file" accept=".zip" style="flex:1;" />
+              <button id="restoreZipBtn" class="btn btn-danger" type="button">上傳並還原</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Gemini API Management -->
+      <section class="card panel" style="margin-bottom:16px;">
+        <h2>3. AI 辨識金鑰與模型設定</h2>
+        <p id="admGeminiStatus" class="hint"></p>
+        <div class="extract-fields">
+          <div>
+            <span class="field-label">更新 Gemini API Key（留空並儲存可切回模擬模式）</span>
+            <input id="admGeminiKey" type="password" placeholder="輸入新的 API Key" autocomplete="off" />
+          </div>
+          <div>
+            <span class="field-label">辨識模型</span>
+            <select id="admGeminiModel">
+              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite（快速穩定）</option>
+              <option value="gemini-4-hydrogen">gemini-4-hydrogen（標準均衡）</option>
+              <option value="gemini-4-neon">gemini-4-neon（進階版面）</option>
+            </select>
+          </div>
+        </div>
+        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="admSaveGeminiBtn" class="btn btn-primary btn-sm" type="button">驗證並套用金鑰</button>
+          <button id="admSwitchDemoBtn" class="btn btn-outline btn-sm" type="button">切為 Demo 模擬模式</button>
+        </div>
+      </section>
+
+      <!-- Batch Card Management -->
+      <section class="card panel" style="margin-bottom:16px;">
+        <div class="panel-header-row">
+          <h2>4. 全部單字批次管理</h2>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="admCardSearch" type="search" placeholder="篩選單字..." style="width:200px;" />
+            <button id="admSelectAllCardsBtn" class="btn btn-sm btn-outline" type="button">全選</button>
+            <button id="admDeleteCardsBtn" class="btn btn-sm btn-danger" type="button">刪除勾選單字</button>
+          </div>
+        </div>
+        <div id="admCardsTableWrap" style="overflow-x:auto;margin-top:10px;"></div>
+      </section>
+
+      <!-- Batch Notes Management -->
+      <section class="card panel">
+        <div class="panel-header-row">
+          <h2>5. 訂正原圖檔案清理</h2>
+          <button id="admDeleteNotesBtn" class="btn btn-sm btn-danger" type="button">刪除勾選原圖（含磁碟檔案）</button>
+        </div>
+        <div id="admNotesGrid" class="notes-grid" style="margin-top:12px;"></div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/js/admin.js"></script>
+</body>
+</html>

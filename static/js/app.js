@@ -1,0 +1,856 @@
+const ERROR_REASONS = [
+  "單字完全不認識",
+  "背過但忘記意思",
+  "介系詞片語背錯",
+  "看錯詞性",
+  "長難句結構看不懂",
+];
+
+const state = {
+  selectedBlob: null,
+  selectedFileName: "",
+  currentNoteId: null,
+  currentSourceTag: "歷屆學測",
+  extractedItems: [],
+  dueCards: [],
+  currentDueIndex: 0,
+  isRevealed: false,
+  libraryFilter: "all",
+  libraryCardsMap: new Map(),
+  notesMap: new Map(),
+  status: null,
+};
+
+const $ = (id) => document.getElementById(id);
+
+function showToast(msg) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => el.classList.add("hidden"), 2800);
+}
+
+function escapeHtml(text = "") {
+  return String(text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function strategyStampHtml(level, strategy) {
+  if (!level && !strategy) return "";
+  const label = [level, strategy].filter(Boolean).join(" · ");
+  const upper = (level || "").toUpperCase();
+  let cls = "stamp-basic";
+  if (upper.includes("5") || upper.includes("6")) {
+    cls = "stamp-read";
+  } else if (upper.includes("3") || upper.includes("4") || (strategy || "").includes("拼寫")) {
+    cls = "stamp-spell";
+  }
+  return `<span class="stamp ${cls}">${escapeHtml(label)}</span>`;
+}
+
+function speakEnglish(text) {
+  if (!("speechSynthesis" in window)) {
+    showToast("此瀏覽器不支援語音朗讀");
+    return;
+  }
+  const clean = text.replace(/\.\.\./g, " ").replace(/_____/g, "blank").trim();
+  if (!clean) return;
+  window.speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(clean);
+  utter.lang = "en-US";
+  utter.rate = 0.92;
+  window.speechSynthesis.speak(utter);
+}
+
+function switchTab(tabName) {
+  document.querySelectorAll(".tab-panel").forEach((panel) => {
+    panel.classList.toggle("active", panel.id === `tab-${tabName}`);
+  });
+  document.querySelectorAll(".nav-btn, .bottom-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.tab === tabName);
+  });
+
+  if (tabName === "review") loadDueCards();
+  if (tabName === "library") loadLibrary();
+  if (tabName === "analytics") {
+    loadWeaknessAnalytics();
+    loadCheatSheet();
+  }
+  if (tabName === "notes") loadNotes();
+}
+
+function updateStatsUI(stats) {
+  if (!stats) return;
+  $("statDue").textContent = stats.due_count ?? 0;
+  $("statTotal").textContent = stats.total_cards ?? 0;
+  $("statHard").textContent = stats.hard_cards_count ?? 0;
+  $("statToday").textContent = stats.reviewed_today ?? 0;
+  $("reviewBadgeCount").textContent = stats.due_count ?? 0;
+
+  const tagOptions = ['<option value="">全部來源</option>'].concat(
+    (stats.source_tags || []).map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`)
+  );
+  const prevReviewTag = $("reviewTagFilter").value;
+  const prevLibTag = $("libraryTagFilter").value;
+  $("reviewTagFilter").innerHTML = tagOptions.join("");
+  $("libraryTagFilter").innerHTML = tagOptions.join("");
+  $("reviewTagFilter").value = prevReviewTag;
+  $("libraryTagFilter").value = prevLibTag;
+}
+
+async function fetchStatus() {
+  const res = await fetch("/api/status");
+  const data = await res.json();
+  state.status = data;
+  updateStatsUI(data.stats);
+  renderSyncInfo(data);
+}
+
+function renderSyncInfo(data) {
+  const lanBox = $("lanUrlsBox");
+  const urls = data.lan_urls && data.lan_urls.length
+    ? data.lan_urls
+    : [window.location.origin];
+  lanBox.innerHTML = urls
+    .map(
+      (u) => `
+      <div class="lan-url-pill">
+        <span>${escapeHtml(u)}</span>
+        <button type="button" class="btn btn-sm btn-outline" onclick="copyText('${escapeHtml(u)}')">複製網址</button>
+      </div>`
+    )
+    .join("");
+}
+
+window.copyText = async (text) => {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast("已複製網址");
+  } catch {
+    showToast("請手動選取網址複製");
+  }
+};
+
+async function compressImage(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 1600;
+        let { width, height } = img;
+        if (Math.max(width, height) > maxSide) {
+          const ratio = maxSide / Math.max(width, height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, width, height);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) return reject(new Error("圖片壓縮失敗"));
+            resolve({ blob, dataUrl: canvas.toDataURL("image/jpeg", 0.85), width, height });
+          },
+          "image/jpeg",
+          0.85
+        );
+      };
+      img.onerror = reject;
+      img.src = reader.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+async function handleImageSelected(file) {
+  if (!file) return;
+  try {
+    const compressed = await compressImage(file);
+    state.selectedBlob = compressed.blob;
+    state.selectedFileName = file.name || "note.jpg";
+    $("previewImg").src = compressed.dataUrl;
+    $("previewBox").classList.remove("hidden");
+    $("imageMeta").textContent = `${state.selectedFileName}（${compressed.width}×${compressed.height}，${Math.round(compressed.blob.size / 1024)} KB）`;
+    $("extractBtn").disabled = false;
+  } catch (err) {
+    showToast("讀取圖片失敗：" + err.message);
+  }
+}
+
+function renderExtractedItems() {
+  const list = $("extractedList");
+  if (!state.extractedItems.length) {
+    list.innerHTML = `<div class="empty-state"><p>沒有項目</p><span>你可以點右上角「+ 手動新增」建立單字卡</span></div>`;
+    $("saveBar").classList.add("hidden");
+    return;
+  }
+
+  list.innerHTML = state.extractedItems
+    .map(
+      (item, idx) => `
+      <div class="extract-item" data-index="${idx}">
+        <div class="extract-item-head">
+          <label class="check-wrap">
+            <input type="checkbox" class="item-check" ${item._selected !== false ? "checked" : ""} onchange="toggleExtractItem(${idx}, this.checked)" />
+            <span>#${idx + 1} ${escapeHtml(item.term || "新單字")}</span>
+            ${strategyStampHtml(item.ceec_level, item.study_strategy)}
+            ${item.is_essay_vocab ? `<span class="stamp stamp-essay">作文可用</span>` : ""}
+          </label>
+          <button type="button" class="btn btn-sm btn-danger" onclick="removeExtractItem(${idx})">移除</button>
+        </div>
+
+        <div class="extract-fields">
+          <div>
+            <span class="field-label">英文單字 / 片語 *</span>
+            <input type="text" value="${escapeHtml(item.term)}" oninput="updateExtractField(${idx}, 'term', this.value)" />
+          </div>
+          <div>
+            <span class="field-label">詞性 & 音標</span>
+            <input type="text" value="${escapeHtml([item.pos, item.phonetic].filter(Boolean).join(' '))}" placeholder="adj. /..." oninput="updatePosPhonetic(${idx}, this.value)" />
+          </div>
+          <div class="full">
+            <span class="field-label">中文釋義 *</span>
+            <input type="text" value="${escapeHtml(item.meaning_zh)}" oninput="updateExtractField(${idx}, 'meaning_zh', this.value)" />
+          </div>
+          <div>
+            <span class="field-label">大考分級（Level 1–6）</span>
+            <select onchange="onExtractLevelChange(${idx}, this.value)">
+              <option value="" ${!item.ceec_level ? "selected" : ""}>未指定</option>
+              <option value="Level 1" ${item.ceec_level === "Level 1" ? "selected" : ""}>Level 1（基礎）</option>
+              <option value="Level 2" ${item.ceec_level === "Level 2" ? "selected" : ""}>Level 2（基礎）</option>
+              <option value="Level 3" ${item.ceec_level === "Level 3" ? "selected" : ""}>Level 3（核心）</option>
+              <option value="Level 4" ${item.ceec_level === "Level 4" ? "selected" : ""}>Level 4（核心）</option>
+              <option value="Level 5" ${item.ceec_level === "Level 5" ? "selected" : ""}>Level 5（進階）</option>
+              <option value="Level 6" ${item.ceec_level === "Level 6" ? "selected" : ""}>Level 6（進階）</option>
+              <option value="常用片語" ${item.ceec_level === "常用片語" ? "selected" : ""}>常用片語</option>
+            </select>
+          </div>
+          <div>
+            <span class="field-label">背誦策略</span>
+            <input type="text" value="${escapeHtml(item.study_strategy || '')}" oninput="updateExtractField(${idx}, 'study_strategy', this.value)" />
+          </div>
+          <div class="full">
+            <span class="field-label">標記錯因</span>
+            <div class="reason-row">
+              ${ERROR_REASONS.map(
+                (r) => `<button type="button" class="reason-chip ${item.error_reason === r ? "active" : ""}" onclick="setExtractErrorReason(${idx}, '${r}')">${r}</button>`
+              ).join("")}
+            </div>
+          </div>
+          <div class="full">
+            <span class="field-label">熟詞僻義（學測常考冷門意思）</span>
+            <input type="text" value="${escapeHtml(item.secondary_meaning || '')}" oninput="updateExtractField(${idx}, 'secondary_meaning', this.value)" />
+          </div>
+          <div class="full">
+            <span class="field-label">詞性家族（文意選填／混合題）</span>
+            <input type="text" value="${escapeHtml(item.word_family || '')}" oninput="updateExtractField(${idx}, 'word_family', this.value)" />
+          </div>
+          <div class="full">
+            <span class="field-label">形近／易混淆字對比與口訣</span>
+            <input type="text" value="${escapeHtml(item.confusable_words || '')}" oninput="updateExtractField(${idx}, 'confusable_words', this.value)" />
+          </div>
+          <div class="full">
+            <span class="field-label">手寫筆記 / 錯題補充</span>
+            <input type="text" value="${escapeHtml(item.handwritten_note || '')}" oninput="updateExtractField(${idx}, 'handwritten_note', this.value)" />
+          </div>
+          <div class="full">
+            <span class="field-label">原題例句</span>
+            <input type="text" value="${escapeHtml(item.context_sentence || '')}" oninput="updateExtractField(${idx}, 'context_sentence', this.value)" />
+          </div>
+          <div class="full">
+            <span class="field-label">同義字</span>
+            <input type="text" value="${escapeHtml(item.synonyms || '')}" oninput="updateExtractField(${idx}, 'synonyms', this.value)" />
+          </div>
+          <div class="full">
+            <label style="display:flex;align-items:center;gap:6px;font-size:0.82rem;font-weight:700;margin-bottom:4px;cursor:pointer;">
+              <input type="checkbox" ${item.is_essay_vocab ? "checked" : ""} onchange="updateExtractField(${idx}, 'is_essay_vocab', this.checked)" />
+              標記為作文可用高級替換字，萬用句型：
+            </label>
+            <input type="text" value="${escapeHtml(item.essay_template || '')}" placeholder="中譯英／作文可直接背誦的高分句型" oninput="updateExtractField(${idx}, 'essay_template', this.value)" />
+          </div>
+        </div>
+      </div>`
+    )
+    .join("");
+
+  const selectedCount = state.extractedItems.filter((x) => x._selected !== false).length;
+  $("selectedCountText").textContent = `已勾選 ${selectedCount} 個單字／片語`;
+  $("saveBar").classList.toggle("hidden", selectedCount === 0);
+}
+
+window.onExtractLevelChange = (idx, level) => {
+  state.extractedItems[idx].ceec_level = level;
+  if (level === "Level 3" || level === "Level 4") {
+    state.extractedItems[idx].study_strategy = "必須會拼寫（應付中譯英與作文）";
+  } else if (level === "Level 5" || level === "Level 6") {
+    state.extractedItems[idx].study_strategy = "閱讀看懂即可";
+  } else if (level === "Level 1" || level === "Level 2") {
+    state.extractedItems[idx].study_strategy = "基礎必熟";
+  } else if (level === "常用片語") {
+    state.extractedItems[idx].study_strategy = "必須會拼寫與介系詞搭配";
+  }
+  renderExtractedItems();
+};
+
+window.toggleExtractItem = (idx, checked) => {
+  state.extractedItems[idx]._selected = checked;
+  const selectedCount = state.extractedItems.filter((x) => x._selected !== false).length;
+  $("selectedCountText").textContent = `已勾選 ${selectedCount} 個單字／片語`;
+  $("saveBar").classList.toggle("hidden", selectedCount === 0);
+};
+
+window.removeExtractItem = (idx) => {
+  state.extractedItems.splice(idx, 1);
+  renderExtractedItems();
+};
+
+window.updateExtractField = (idx, key, val) => {
+  state.extractedItems[idx][key] = val;
+};
+
+window.setExtractErrorReason = (idx, reason) => {
+  state.extractedItems[idx].error_reason = reason;
+  renderExtractedItems();
+};
+
+window.updatePosPhonetic = (idx, val) => {
+  const parts = val.trim().split(/\s+/);
+  state.extractedItems[idx].pos = parts[0] || "";
+  state.extractedItems[idx].phonetic = parts.slice(1).join(" ");
+};
+
+async function runExtraction() {
+  if (!state.selectedBlob) return;
+  const btn = $("extractBtn");
+  btn.disabled = true;
+  btn.textContent = "正在辨識筆記與大考分級...";
+
+  try {
+    const fd = new FormData();
+    fd.append("file", state.selectedBlob, state.selectedFileName || "note.jpg");
+    fd.append("source_tag", $("sourceTagInput").value.trim() || "未分類");
+    fd.append("custom_hint", $("customHintInput").value.trim());
+
+    const res = await fetch("/api/notes/extract", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "辨識失敗");
+
+    state.currentNoteId = data.note_id;
+    state.currentSourceTag = data.source_tag;
+    state.extractedItems = (data.items || []).map((item) => ({
+      error_reason: "單字完全不認識",
+      ...item,
+      _selected: true,
+    }));
+
+    $("extractSummary").textContent = data.summary || "已完成辨識，請確認大考分級與錯因後存入單字庫：";
+    renderExtractedItems();
+    showToast(`抓出 ${state.extractedItems.length} 個筆記單字`);
+  } catch (err) {
+    showToast("辨識錯誤：" + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "開始辨識單字與考點";
+  }
+}
+
+async function saveBatchCards() {
+  const selected = state.extractedItems
+    .filter((x) => x._selected !== false && x.term.trim() && x.meaning_zh.trim())
+    .map(({ _selected, ...rest }) => rest);
+
+  if (!selected.length) {
+    showToast("請至少勾選一個含中英文的單字");
+    return;
+  }
+
+  const btn = $("saveBatchBtn");
+  btn.disabled = true;
+  try {
+    const res = await fetch("/api/cards/batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        note_id: state.currentNoteId,
+        source_tag: $("sourceTagInput").value.trim() || state.currentSourceTag,
+        items: selected,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "儲存失敗");
+
+    updateStatsUI(data.stats);
+    showToast(`已新增 ${data.created_count} 筆、合併重複 ${data.merged_count} 筆`);
+    state.extractedItems = [];
+    renderExtractedItems();
+    $("extractSummary").textContent = "已存入單字庫。可切換到「複習字卡」開始練習，或繼續拍下一張。";
+  } catch (err) {
+    showToast("儲存失敗：" + err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ---------- REVIEW TAB ---------- */
+async function loadDueCards() {
+  const tag = $("reviewTagFilter").value;
+  const params = new URLSearchParams();
+  if (tag) params.set("source_tag", tag);
+  const res = await fetch(`/api/cards/due?${params.toString()}`);
+  const data = await res.json();
+  state.dueCards = data.cards || [];
+  state.currentDueIndex = 0;
+  state.isRevealed = false;
+  updateStatsUI(data.stats);
+  renderReviewStage();
+}
+
+function renderReviewStage() {
+  const stage = $("reviewStage");
+  if (!state.dueCards.length || state.currentDueIndex >= state.dueCards.length) {
+    stage.innerHTML = `
+      <div class="card review-card empty-state">
+        <p>今日待複習已全部完成</p>
+        <span>可回「拍照訂正」新增筆記，或到「弱點與急救單」檢視重點。</span>
+      </div>`;
+    return;
+  }
+
+  const card = state.dueCards[state.currentDueIndex];
+  const previews = card.interval_previews || { 1: "10 分鐘", 2: "12 小時", 3: "1 天", 4: "3 天" };
+  const hasNotes = card.notes && card.notes.length > 0;
+
+  stage.innerHTML = `
+    <div class="card review-card">
+      <div class="review-meta-row">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <span class="stamp stamp-basic">${state.currentDueIndex + 1} / ${state.dueCards.length}</span>
+          ${strategyStampHtml(card.ceec_level, card.study_strategy)}
+          ${card.is_essay_vocab ? `<span class="stamp stamp-essay">作文可用</span>` : ""}
+          ${card.error_reason ? `<span class="stamp stamp-neutral">${escapeHtml(card.error_reason)}</span>` : ""}
+          ${card.encounter_count >= 2 ? `<span class="stamp stamp-spell">錯 ${card.encounter_count} 次</span>` : ""}
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-sm btn-outline" type="button" onclick="speakCardTerm()">發音</button>
+          ${hasNotes ? `<button class="btn btn-sm btn-outline" type="button" onclick="openCurrentNoteModal()">看訂正原圖</button>` : ""}
+        </div>
+      </div>
+
+      <div class="flashcard-front">
+        <h2 class="term-title">${escapeHtml(card.term)}</h2>
+        <div class="term-sub">${escapeHtml([card.pos, card.phonetic].filter(Boolean).join(" "))}</div>
+      </div>
+
+      ${
+        !state.isRevealed
+          ? `<button id="revealAnswerBtn" class="btn btn-primary btn-block btn-lg" type="button" onclick="revealAnswer()">顯示解答與筆記（空白鍵）</button>`
+          : `
+        <div class="answer-box">
+          <p class="meaning-zh">${escapeHtml(card.term)} — ${escapeHtml(card.meaning_zh)}</p>
+          ${card.secondary_meaning ? `<div class="detail-block mark-yellow"><strong>熟詞僻義：</strong>${escapeHtml(card.secondary_meaning)}</div>` : ""}
+          ${card.word_family ? `<div class="detail-block"><strong>詞性家族：</strong>${escapeHtml(card.word_family)}</div>` : ""}
+          ${card.confusable_words ? `<div class="detail-block mark-red"><strong>易混淆字對比：</strong>${escapeHtml(card.confusable_words)}</div>` : ""}
+          ${card.handwritten_note ? `<div class="detail-block"><strong>筆記補充：</strong>${escapeHtml(card.handwritten_note)}</div>` : ""}
+          ${
+            card.context_sentence
+              ? `<div class="detail-block">
+                   <strong>原題例句：</strong>${escapeHtml(card.context_sentence)}
+                   <button class="btn btn-sm btn-outline" style="margin-left:6px;" type="button" onclick="speakCardSentence()">朗讀</button>
+                 </div>`
+              : ""
+          }
+          ${
+            card.essay_template
+              ? `<div class="detail-block mark-green">
+                   <strong>作文萬用句型：</strong>${escapeHtml(card.essay_template)}
+                   <button class="btn btn-sm btn-outline" style="margin-left:6px;" type="button" onclick="speakCardEssay()">朗讀</button>
+                 </div>`
+              : ""
+          }
+          ${card.synonyms ? `<div class="detail-block"><strong>同義字：</strong>${escapeHtml(card.synonyms)}</div>` : ""}
+
+          <div class="rating-grid">
+            <button class="rate-btn rate-1" type="button" onclick="submitCardRating(1)">1. 忘記<small>${escapeHtml(previews[1])}</small></button>
+            <button class="rate-btn rate-2" type="button" onclick="submitCardRating(2)">2. 模糊<small>${escapeHtml(previews[2])}</small></button>
+            <button class="rate-btn rate-3" type="button" onclick="submitCardRating(3)">3. 記得<small>${escapeHtml(previews[3])}</small></button>
+            <button class="rate-btn rate-4" type="button" onclick="submitCardRating(4)">4. 超熟<small>${escapeHtml(previews[4])}</small></button>
+          </div>
+        </div>
+      `
+      }
+    </div>
+  `;
+}
+
+window.speakCardTerm = () => {
+  const card = state.dueCards[state.currentDueIndex];
+  if (card) speakEnglish(card.term);
+};
+
+window.speakCardSentence = () => {
+  const card = state.dueCards[state.currentDueIndex];
+  if (card && card.context_sentence) speakEnglish(card.context_sentence);
+};
+
+window.speakCardEssay = () => {
+  const card = state.dueCards[state.currentDueIndex];
+  if (card && card.essay_template) {
+    const englishPart = card.essay_template.split("（")[0];
+    speakEnglish(englishPart);
+  }
+};
+
+window.revealAnswer = () => {
+  state.isRevealed = true;
+  renderReviewStage();
+};
+
+window.submitCardRating = async (rating) => {
+  const card = state.dueCards[state.currentDueIndex];
+  if (!card) return;
+  const res = await fetch(`/api/cards/${card.id}/review`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ rating }),
+  });
+  const data = await res.json();
+  updateStatsUI(data.stats);
+
+  if (rating === 1) {
+    state.dueCards.push(data.card);
+  }
+  state.currentDueIndex += 1;
+  state.isRevealed = false;
+  renderReviewStage();
+};
+
+window.openCurrentNoteModal = () => {
+  const card = state.dueCards[state.currentDueIndex];
+  if (card && card.notes) showNotesModal(card.term, card.notes);
+};
+
+/* ---------- LIBRARY TAB ---------- */
+async function loadLibrary() {
+  const q = $("searchInput").value.trim();
+  const tag = $("libraryTagFilter").value;
+  const errReason = $("libraryErrorFilter").value;
+  const params = new URLSearchParams({ filter_mode: state.libraryFilter });
+  if (q) params.set("q", q);
+  if (tag) params.set("source_tag", tag);
+  if (errReason) params.set("error_reason", errReason);
+
+  const res = await fetch(`/api/cards?${params.toString()}`);
+  const data = await res.json();
+  updateStatsUI(data.stats);
+  const cards = data.cards || [];
+
+  const ungraded = cards.filter((c) => !c.ceec_level || !c.study_strategy).length;
+  $("ungradedCount").textContent = ungraded;
+  $("enrichBanner").classList.toggle("hidden", ungraded === 0 || state.libraryFilter !== "all" || Boolean(q));
+
+  renderLibrary(cards);
+}
+
+function renderLibrary(cards) {
+  state.libraryCardsMap.clear();
+  cards.forEach((c) => state.libraryCardsMap.set(c.id, c));
+  const list = $("libraryList");
+  if (!cards.length) {
+    list.innerHTML = `<div class="card empty-state" style="grid-column:1/-1;"><p>找不到符合的單字</p><span>請切換篩選條件，或先拍照上傳筆記</span></div>`;
+    return;
+  }
+  list.innerHTML = cards
+    .map(
+      (c) => `
+      <article class="card vocab-card">
+        <div class="vocab-card-head">
+          <div>
+            <h3 class="vocab-card-term">${escapeHtml(c.term)}</h3>
+            <small style="color:var(--ink-muted);">${escapeHtml([c.pos, c.phonetic].filter(Boolean).join(" "))}</small>
+          </div>
+          ${c.encounter_count >= 2 ? `<span class="stamp stamp-spell">錯 ${c.encounter_count} 次</span>` : `<span class="stamp stamp-neutral">${escapeHtml(c.source_tags || "未分類")}</span>`}
+        </div>
+        <div class="vocab-card-badges">
+          ${strategyStampHtml(c.ceec_level, c.study_strategy)}
+          ${c.is_essay_vocab ? `<span class="stamp stamp-essay">作文可用</span>` : ""}
+          ${c.error_reason ? `<span class="stamp stamp-neutral">${escapeHtml(c.error_reason)}</span>` : ""}
+        </div>
+        <div style="font-weight:700;color:var(--navy);">${escapeHtml(c.meaning_zh)}</div>
+        ${c.secondary_meaning ? `<div style="font-size:0.84rem;color:var(--amber);">熟詞僻義：${escapeHtml(c.secondary_meaning)}</div>` : ""}
+        ${c.word_family ? `<div style="font-size:0.84rem;">詞性家族：${escapeHtml(c.word_family)}</div>` : ""}
+        ${c.confusable_words ? `<div style="font-size:0.84rem;color:var(--red);">易混淆：${escapeHtml(c.confusable_words)}</div>` : ""}
+        ${c.handwritten_note ? `<div style="font-size:0.84rem;color:var(--ink-muted);">筆記：${escapeHtml(c.handwritten_note)}</div>` : ""}
+        ${c.context_sentence ? `<div style="font-size:0.84rem;">例句：${escapeHtml(c.context_sentence)}</div>` : ""}
+        <div class="vocab-card-actions">
+          <button class="btn btn-sm btn-outline" type="button" onclick="speakCardFromLibrary(${c.id})">發音</button>
+          ${c.notes && c.notes.length ? `<button class="btn btn-sm btn-outline" type="button" onclick="openLibraryNoteModal(${c.id})">原圖</button>` : ""}
+          <button class="btn btn-sm btn-danger" type="button" onclick="deleteLibraryCard(${c.id})">刪除</button>
+        </div>
+      </article>`
+    )
+    .join("");
+}
+
+window.speakCardFromLibrary = (id) => {
+  const c = state.libraryCardsMap.get(id);
+  if (c) speakEnglish(c.term);
+};
+
+window.openLibraryNoteModal = (id) => {
+  const c = state.libraryCardsMap.get(id);
+  if (c && c.notes) showNotesModal(c.term, c.notes);
+};
+
+window.deleteLibraryCard = async (id) => {
+  if (!confirm("確定要刪除這張單字卡嗎？")) return;
+  const res = await fetch(`/api/cards/${id}`, { method: "DELETE" });
+  if (res.ok) {
+    showToast("已刪除單字卡");
+    loadLibrary();
+  }
+};
+
+/* ---------- ANALYTICS & CHEAT SHEET TAB ---------- */
+async function loadWeaknessAnalytics() {
+  const res = await fetch("/api/analytics/weakness");
+  const data = await res.json();
+
+  $("weaknessInsight").textContent = data.insight || "尚未累積錯題統計";
+
+  $("errorBreakdownBars").innerHTML = (data.error_breakdown || [])
+    .map(
+      (b) => `
+      <div class="breakdown-row" onclick="jumpToLibraryError('${escapeHtml(b.reason)}')">
+        <div class="breakdown-label-row">
+          <span>${escapeHtml(b.reason)}</span>
+          <span>${b.count} 筆 (${b.percentage}%)</span>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill" style="width:${b.percentage}%"></div>
+        </div>
+      </div>`
+    )
+    .join("");
+
+  $("levelPills").innerHTML = (data.level_breakdown || []).length
+    ? data.level_breakdown
+        .map((l) => `<span class="stamp stamp-basic">${escapeHtml(l.level)}：${l.count} 個</span>`)
+        .join("")
+    : `<span class="hint">尚無分級統計</span>`;
+
+  const stubbornEl = $("stubbornList");
+  if (!data.stubborn_cards || !data.stubborn_cards.length) {
+    stubbornEl.innerHTML = `<div class="empty-state" style="padding:20px;"><p>目前沒有高頻錯題</p><span>複習按「忘記」或重複出現的單字會顯示在這裡</span></div>`;
+  } else {
+    stubbornEl.innerHTML = data.stubborn_cards
+      .map(
+        (c) => `
+        <div class="stubborn-item">
+          <div>
+            <strong>${escapeHtml(c.term)}</strong>
+            <div style="font-size:0.82rem;color:var(--ink-muted);">${escapeHtml(c.meaning_zh)}</div>
+          </div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
+            <span class="stamp stamp-spell">標記 ${c.encounter_count} 次</span>
+            <span class="stamp stamp-essay">忘記 ${c.lapses} 次</span>
+          </div>
+        </div>`
+      )
+      .join("");
+  }
+}
+
+window.jumpToLibraryError = (reason) => {
+  $("libraryErrorFilter").value = reason;
+  switchTab("library");
+};
+
+async function loadCheatSheet() {
+  const res = await fetch("/api/cheat-sheet?limit=30");
+  const data = await res.json();
+  const grid = $("cheatSheetGrid");
+  const cards = data.cards || [];
+  $("cheatSheetMeta").textContent = `收錄 ${cards.length} 個優先考點｜產出時間：${new Date().toLocaleString("zh-TW")}`;
+
+  if (!cards.length) {
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><p>單字庫目前是空的</p><span>存入單字後就會自動生成考前 30 分鐘急救精華單</span></div>`;
+    return;
+  }
+
+  grid.innerHTML = cards
+    .map(
+      (c, i) => `
+      <div class="cheat-item">
+        <div class="cheat-item-head">
+          <span class="cheat-term">${i + 1}. ${escapeHtml(c.term)} <small style="font-weight:500;color:var(--ink-muted);">${escapeHtml(c.pos)}</small></span>
+          <span style="font-size:0.75rem;color:var(--red);font-weight:700;">${escapeHtml(c.ceec_level || '')} 錯${c.encounter_count}/忘${c.lapses}</span>
+        </div>
+        <div style="color:var(--navy);font-weight:700;">${escapeHtml(c.meaning_zh)}</div>
+        ${c.study_strategy ? `<div style="font-size:0.78rem;color:var(--ink-muted);">策略：${escapeHtml(c.study_strategy)}</div>` : ""}
+        ${c.secondary_meaning ? `<div><strong>僻義：</strong>${escapeHtml(c.secondary_meaning)}</div>` : ""}
+        ${c.confusable_words ? `<div><strong>對比：</strong>${escapeHtml(c.confusable_words)}</div>` : ""}
+        ${c.word_family ? `<div><strong>家族：</strong>${escapeHtml(c.word_family)}</div>` : ""}
+        ${c.handwritten_note ? `<div style="color:var(--ink-muted);">筆記：${escapeHtml(c.handwritten_note)}</div>` : ""}
+      </div>`
+    )
+    .join("");
+}
+
+/* ---------- NOTES TAB ---------- */
+async function loadNotes() {
+  const res = await fetch("/api/notes");
+  const data = await res.json();
+  const grid = $("notesGrid");
+  const notes = data.notes || [];
+  state.notesMap.clear();
+  notes.forEach((n) => state.notesMap.set(n.id, n));
+  if (!notes.length) {
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><p>尚未上傳任何訂正照片</p></div>`;
+    return;
+  }
+  grid.innerHTML = notes
+    .map(
+      (n) => `
+      <div class="note-tile">
+        <img src="${escapeHtml(n.image_url)}" alt="訂正原圖" onclick="openSingleNoteModal(${n.id})" />
+        <div class="note-tile-info">
+          <strong>${escapeHtml(n.source_tag)}</strong>
+          <div style="color:var(--ink-muted);">擷取 ${n.card_count} 個單字</div>
+        </div>
+      </div>`
+    )
+    .join("");
+}
+
+window.openSingleNoteModal = (id) => {
+  const n = state.notesMap.get(id);
+  if (n) showNotesModal(n.source_tag, [n]);
+};
+
+window.showNotesModal = (title, notes) => {
+  $("modalTitle").textContent = `訂正原圖：${title}`;
+  $("modalBody").innerHTML = (notes || [])
+    .map(
+      (n) => `
+      <div>
+        <div style="margin-bottom:6px;font-size:0.86rem;color:var(--ink-muted);">來源：${escapeHtml(n.source_tag)}</div>
+        <img src="${escapeHtml(n.image_url)}" alt="訂正原圖" />
+      </div>`
+    )
+    .join("");
+  $("imageModal").classList.remove("hidden");
+};
+
+function closeModal() {
+  $("imageModal").classList.add("hidden");
+}
+
+function bindEvents() {
+  document.querySelectorAll(".nav-btn, .bottom-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  $("syncInfoBtn").addEventListener("click", () => switchTab("notes"));
+  $("cameraInput").addEventListener("change", (e) => handleImageSelected(e.target.files[0]));
+  $("fileInput").addEventListener("change", (e) => handleImageSelected(e.target.files[0]));
+
+  document.querySelectorAll(".tag-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      document.querySelectorAll(".tag-chip").forEach((c) => c.classList.remove("active"));
+      chip.classList.add("active");
+      $("sourceTagInput").value = chip.dataset.tag;
+    });
+  });
+
+  $("extractBtn").addEventListener("click", runExtraction);
+  $("saveBatchBtn").addEventListener("click", saveBatchCards);
+
+  $("addManualItemBtn").addEventListener("click", () => {
+    state.extractedItems.push({
+      term: "",
+      pos: "",
+      phonetic: "",
+      meaning_zh: "",
+      handwritten_note: "",
+      context_sentence: "",
+      cloze_sentence: "",
+      synonyms: "",
+      ceec_level: "Level 3",
+      study_strategy: "必須會拼寫（應付中譯英與作文）",
+      secondary_meaning: "",
+      word_family: "",
+      confusable_words: "",
+      is_essay_vocab: false,
+      essay_template: "",
+      error_reason: "單字完全不認識",
+      _selected: true,
+    });
+    renderExtractedItems();
+  });
+
+  $("reviewTagFilter").addEventListener("change", loadDueCards);
+  $("reloadDueBtn").addEventListener("click", loadDueCards);
+
+  $("searchInput").addEventListener("input", loadLibrary);
+  $("libraryTagFilter").addEventListener("change", loadLibrary);
+  $("libraryErrorFilter").addEventListener("change", loadLibrary);
+  document.querySelectorAll(".filter-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      document.querySelectorAll(".filter-chip").forEach((c) => c.classList.remove("active"));
+      chip.classList.add("active");
+      state.libraryFilter = chip.dataset.filter;
+      loadLibrary();
+    });
+  });
+
+  $("enrichMissingBtn").addEventListener("click", async () => {
+    const btn = $("enrichMissingBtn");
+    btn.disabled = true;
+    btn.textContent = "補齊分級中...";
+    try {
+      const res = await fetch("/api/cards/enrich-missing", { method: "POST" });
+      const data = await res.json();
+      showToast(`已補齊 ${data.updated_count} 筆單字的大考分級與策略`);
+      loadLibrary();
+    } catch {
+      showToast("補齊失敗，請稍後再試");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "自動補齊分級與考點";
+    }
+  });
+
+  $("refreshAnalyticsBtn").addEventListener("click", loadWeaknessAnalytics);
+  $("generateCheatSheetBtn").addEventListener("click", loadCheatSheet);
+  $("printCheatSheetBtn").addEventListener("click", () => window.print());
+
+  $("closeModalBtn").addEventListener("click", closeModal);
+  $("modalBackdrop").addEventListener("click", closeModal);
+
+  document.addEventListener("keydown", (e) => {
+    const reviewVisible = $("tab-review").classList.contains("active");
+    if (!reviewVisible || e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+    if (e.code === "Space" && !state.isRevealed && state.dueCards[state.currentDueIndex]) {
+      e.preventDefault();
+      revealAnswer();
+    } else if (state.isRevealed && ["1", "2", "3", "4"].includes(e.key)) {
+      submitCardRating(Number(e.key));
+    }
+  });
+}
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
+
+bindEvents();
+fetchStatus();
