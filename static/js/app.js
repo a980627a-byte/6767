@@ -338,7 +338,7 @@ window.updatePosPhonetic = (idx, val) => {
   state.extractedItems[idx].phonetic = parts.slice(1).join(" ");
 };
 
-async function compressImageForUpload(blob, maxSide = 1200, quality = 0.82) {
+async function compressImageForUpload(blob, maxSide = 960, quality = 0.75) {
   return new Promise((resolve) => {
     const img = new Image();
     const url = URL.createObjectURL(blob);
