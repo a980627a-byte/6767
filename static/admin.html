@@ -68,7 +68,7 @@
       </section>
 
       <details class="card panel" style="margin-bottom:16px;">
-        <summary style="cursor:pointer;font-weight:700;font-size:1rem;">進階設定與批次管理（安全鎖 / AI 金鑰 / 批次刪除）</summary>
+        <summary style="cursor:pointer;font-weight:700;font-size:1rem;">進階設定與批次管理（安全鎖 / 批次刪除）</summary>
         <div style="margin-top:16px;">
           <!-- Security & Access Lock -->
           <section style="margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid var(--border);">
@@ -89,30 +89,6 @@
             </div>
             <button id="saveSecurityBtn" class="btn btn-primary btn-sm" type="button">儲存安全設定</button>
           </section>
-
-      <!-- Gemini API Management -->
-      <section class="card panel" style="margin-bottom:16px;">
-        <h2>3. AI 辨識金鑰與模型設定</h2>
-        <p id="admGeminiStatus" class="hint"></p>
-        <div class="extract-fields">
-          <div>
-            <span class="field-label">更新 Gemini API Key（留空並儲存可切回模擬模式）</span>
-            <input id="admGeminiKey" type="password" placeholder="輸入新的 API Key" autocomplete="off" />
-          </div>
-          <div>
-            <span class="field-label">辨識模型</span>
-            <select id="admGeminiModel">
-              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite（快速穩定）</option>
-              <option value="gemini-4-hydrogen">gemini-4-hydrogen（標準均衡）</option>
-              <option value="gemini-4-neon">gemini-4-neon（進階版面）</option>
-            </select>
-          </div>
-        </div>
-        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
-          <button id="admSaveGeminiBtn" class="btn btn-primary btn-sm" type="button">驗證並套用金鑰</button>
-          <button id="admSwitchDemoBtn" class="btn btn-outline btn-sm" type="button">切為 Demo 模擬模式</button>
-        </div>
-      </section>
 
       <!-- Batch Card Management -->
       <section class="card panel" style="margin-bottom:16px;">
