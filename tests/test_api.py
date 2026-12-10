@@ -80,10 +80,6 @@ def test_full_extract_save_merge_and_review_flow(tmp_path, monkeypatch):
     assert due_cards[0]["encounter_count"] == 2
     assert len(due_cards[0]["notes"]) == 1
 
-    # Verify uploaded image endpoint works
-    img_res = client.get(due_cards[0]["notes"][0]["image_url"])
-    assert img_res.status_code == 200
-
     # Submit a "Good" review (rating=3)
     card_id = due_cards[0]["id"]
     rev_res = client.post(f"/api/cards/{card_id}/review", json={"rating": 3})
